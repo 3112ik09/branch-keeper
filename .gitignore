@@ -1,0 +1,29 @@
+# Secrets & local environment (NEVER COMMIT)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+auth/
+*credentials*.json
+
+# Dependencies
+node_modules/
+
+# OS & editor files
+.DS_Store
+.idea/
+.vscode/settings.json
+
+# Local temporary worktrees / scratch
+.worktrees/
+tmp/
+
+# Local notes, rules, hackathon docs & Claude folder (keep local only)
+hackathrons_details.txt
+Hackathon_detail.txt
+LEARNING_AND_BUILD_LOG.md
+SECURITY_RULES.md
+branch-keeper-plan.md
+.claude/
+.claude/**/*.md

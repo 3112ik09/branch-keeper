@@ -1,0 +1,13 @@
+{
+  "name": "branch-keeper",
+  "version": "0.1.0",
+  "description": "Crash-safe Omega multi-agent crew that integrates parallel AI agent branches overnight using Tirion and SonarQube.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
