@@ -1,0 +1,58 @@
+=== Branch Keeper Tirion Build Session (Step 2) ===
+Started: 2026-12-19T13:52:08.345Z
+Provider: anthropic
+Command: tirion --mode build --access workspace
+===================================================
+
+tirion: session sess_b0698c8fe3900b73
+tool: read_slice
+tool: shell, ls src test bin 2>&1; wc -l src/*.js test/*.js; git status --short | head
+tool: read_slice, src/orchestrator.js
+tool: read_slice, test/engine.test.js
+tool: read_slice, src/dashboard.js
+tool: read_slice, src/orchestrator.js
+tool: read_slice, src/demo-target.js
+tool: apply_patch, src/config.js
+tool: apply_patch, src/checkpoint.js
+tool: apply_patch, src/checkpoint.js
+tool: apply_patch, src/git-worktree.js
+tool: write_file, src/cli-args.js
+tool: write_file, src/crew-runner.js
+tool: write_file, src/cli.js
+tool: write_file, src/init.js
+tool: write_file, src/drill.js
+tool: write_file, bin/branch-keeper.js
+tool: apply_patch, package.json
+tool: write_file, test/cli-and-drill.test.js
+tool: shell, chmod +x bin/branch-keeper.js src/drill.js && npm test 2>&1 | tail -40
+Step 2 is implemented and `npm test` passes: 11 of 11, including the 5 new tests and the 6 existing ones. I didn't commit, because you didn't ask for a commit. I also didn't run the `bin/branch-keeper.js` subcommands directly. Their logic is covered only through the module-level tests in `test/cli-and-drill.test.js`.
+
+**What was built**
+- **`src/config.js`**:
+  - `loadTargetRepoConfig(targetRepoPath, now)` reads `branch-keeper.config.json` and merges the defaults.
+  - It supports any number of agents and expands `integration/{date}` to the local `YYYY-MM-DD`.
+  - `loadConfig` now uses it for the branches, agents, commands, limits, models, sonar settings and `maxHours`.
+- **`src/checkpoint.js`**:
+  - `isShiftBudgetExpired(state, maxHours, nowMs)` is anchored to `startedAt`.
+  - `CheckpointStore` now tracks `repeatedStepsAfterRestart`, through `incrementRepeatedStepCheck`.
+- **`src/git-worktree.js`**:
+  - `hasStepTrailer`, `commitWithStepTrailer`, `listStepTrailers`, `listMatchingBranches` and `runConfiguredCommand` are added.
+  - `runConfiguredCommand` maps `npm`, `npx`, `node` and `git` to fixed absolute paths and strips `NODE_TEST_CONTEXT`.
+  - `runRepoTests` now goes through it.
+- **CLI**:
+  - New `bin/branch-keeper.js` (executable) with `init`, `watch`, `crew`, `drill` and `dashboard`.
+  - New `src/init.js`, `src/drill.js`, `src/cli-args.js` and `src/crew-runner.js`.
+  - `src/cli.js` now delegates to `runCrew`.
+- **`package.json`**: it now has the `bin` entry and the `drill` script.
+- **Drill**: the in-process `runDrill` test sends two real SIGKILLs and passes. It checks for 2 recoveries, 0 repeated steps, each trailer at most once, final tests passing and a higher test count.
+
+**Not done / assumptions**
+- **Config not wired into the orchestrator:** the orchestrator doesn't yet call `isShiftBudgetExpired` or use the configured `commands.test`. I ran out of time. The config values are loaded and available.
+- **`watch`:** it rediscovers branches matching `branchPatterns` at the start of each cycle and runs with `skipWorkers: true`.
+- **Default agents:** the three defaults and their model names are my own choice. One of them uses `anthropic:claude-sonnet-4-5`, which I didn't check against a real model list.
+- **Dashboard:** `dashboard` loads `src/dashboard.js` directly. That file reads `runs/` from the current directory.
+tirion: completed in 4m 09s, 20 tool calls, 15 files, claude-sonnet-5-5, 565,315 input and 36,763 output tokens, $0.62, session sess_b0698c8fe3900b73
+
+===================================================
+Finished: 2026-12-19T13:56:19.176Z
+Exit code: 0

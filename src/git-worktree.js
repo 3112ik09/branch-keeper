@@ -155,19 +155,63 @@ export function rollbackIntegrationTo(integrationDir, goodSha) {
 /**
  * Runs `npm test` deterministically inside a repo/worktree directory.
  */
-export function runRepoTests(cwd, timeoutMs = 45000) {
+export function runRepoTests(cwd, timeoutMs = 45000, cmd = "npm test") {
+  const { passed, exitCode, output } = runConfiguredCommand(cwd, cmd, timeoutMs);
+  return { passed, exitCode, output };
+}
+
+const NPX_BIN = path.join(path.dirname(NPM_BIN), "npx");
+
+function resolveExecutable(name) {
+  if (name === "npm") return NPM_BIN;
+  if (name === "npx") return NPX_BIN;
+  if (name === "node") return process.execPath;
+  if (name === "git") return GIT_BIN;
+  return path.isAbsolute(name) ? name : null;
+}
+
+/** Splits a command line on whitespace, honouring simple single/double quotes. */
+function splitCommand(cmd) {
+  const parts = [];
+  for (const match of cmd.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+    parts.push(match[1] ?? match[2] ?? match[3]);
+  }
+  return parts;
+}
+
+/**
+ * Runs a configured command (no shell) with NODE_TEST_CONTEXT stripped.
+ * `npm`/`npx`/`node`/`git` map to fixed absolute binaries; other programs must be absolute paths.
+ * An empty command is skipped and counts as passed.
+ */
+export function runConfiguredCommand(cwd, cmd, timeoutMs = 60000) {
+  const [program, ...args] = splitCommand(String(cmd ?? ""));
+  if (!program) return { skipped: true, passed: true, exitCode: 0, output: "" };
+
+  const executable = resolveExecutable(program);
+  if (!executable) {
+    return {
+      skipped: false,
+      passed: false,
+      exitCode: 127,
+      output: `Unsupported command "${program}": use npm, npx, node, git or an absolute path.`,
+    };
+  }
+
   const cleanEnv = { ...process.env };
   delete cleanEnv.NODE_TEST_CONTEXT;
-  const res = spawnSync(NPM_BIN, ["test"], {
+  const res = spawnSync(executable, args, {
     cwd,
     env: cleanEnv,
     encoding: "utf8",
     timeout: timeoutMs,
   });
+  const errorText = res.error ? `\n${res.error.message}` : "";
   return {
+    skipped: false,
     passed: res.status === 0,
     exitCode: res.status ?? 1,
-    output: `${res.stdout || ""}\n${res.stderr || ""}`.trim(),
+    output: `${res.stdout || ""}\n${res.stderr || ""}${errorText}`.trim(),
   };
 }
 
@@ -186,6 +230,88 @@ export function countRepoTests(cwd) {
     count += matches ? matches.length : 0;
   }
   return count;
+}
+
+export const STEP_TRAILER_KEY = "Branch-Keeper-Step";
+
+function escapeBasicRegex(text) {
+  return text.replace(/[.[\]*^$\\]/g, "\\$&");
+}
+
+function findStepTrailerSha(cwd, stepTag) {
+  try {
+    return git(cwd, [
+      "log",
+      `--grep=^${STEP_TRAILER_KEY}: ${escapeBasicRegex(stepTag)}$`,
+      "-n",
+      "1",
+      "--format=%H",
+    ]);
+  } catch {
+    return ""; // e.g. repo without commits yet
+  }
+}
+
+/**
+ * True when HEAD's history already contains a commit carrying `Branch-Keeper-Step: <stepTag>`.
+ */
+export function hasStepTrailer(cwd, stepTag) {
+  return Boolean(findStepTrailerSha(cwd, stepTag));
+}
+
+/**
+ * Lists every `Branch-Keeper-Step` trailer value reachable from `ref` (one entry per commit that has it).
+ */
+export function listStepTrailers(cwd, ref = "HEAD") {
+  const out = git(cwd, [
+    "log",
+    ref,
+    `--format=%(trailers:key=${STEP_TRAILER_KEY},valueonly,separator=%x1f)`,
+  ]);
+  return out
+    .split(/\r?\n/)
+    .flatMap((line) => line.split("\x1f"))
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Idempotent commit: stages everything and commits with a `Branch-Keeper-Step: <stepTag>` trailer,
+ * unless that step was already committed (e.g. before a crash) — then returns `{ skipped: true, sha }`.
+ * Also completes an in-progress `git merge --no-commit`.
+ */
+export function commitWithStepTrailer(cwd, message, stepTag) {
+  const existing = findStepTrailerSha(cwd, stepTag);
+  if (existing) return { skipped: true, sha: existing };
+
+  git(cwd, ["add", "-A"]);
+  git(cwd, ["commit", "--allow-empty", "-m", message, "-m", `${STEP_TRAILER_KEY}: ${stepTag}`]);
+  return { skipped: false, sha: getHeadSha(cwd) };
+}
+
+function globToRegExp(pattern) {
+  const body = pattern
+    .split("")
+    .map((ch) => {
+      if (ch === "*") return ".*";
+      if (ch === "?") return ".";
+      return ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    })
+    .join("");
+  return new RegExp(`^${body}$`);
+}
+
+/**
+ * Lists local branches matching any glob in `patterns` (e.g. "agent/*", "sprint-*\/*"), sorted by name.
+ */
+export function listMatchingBranches(repoDir, patterns, excludeBranches = []) {
+  const matchers = patterns.map(globToRegExp);
+  const excluded = new Set(excludeBranches);
+  return git(repoDir, ["for-each-ref", "--format=%(refname:short)", "refs/heads"])
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .filter((name) => !excluded.has(name) && matchers.some((re) => re.test(name)))
+    .sort();
 }
 
 /**

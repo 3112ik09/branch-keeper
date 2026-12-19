@@ -32,5 +32,6 @@ TIRION_BUILD_PROMPTS.md
 SESSION_HANDOFF_TRACKER.md
 branch-keeper-plan.md
 .demo-kit/
+.agents/
 .claude/
 .claude/**/*.md

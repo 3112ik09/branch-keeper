@@ -4,6 +4,9 @@
   "description": "Crash-safe Omega multi-agent crew that integrates parallel AI agent branches overnight using Tirion and SonarQube.",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "branch-keeper": "./bin/branch-keeper.js"
+  },
   "engines": {
     "node": ">=22.18.0"
   },
@@ -13,6 +16,7 @@
     "demo:quick": "node src/cli.js --reset-demo --cycles 1 --interval-minutes 0 --run-id quick-check",
     "demo:20min": "node src/cli.js --reset-demo --cycles 3 --interval-minutes 5 --run-id demo-20min",
     "demo:resume": "node src/cli.js --cycles 3 --interval-minutes 5 --run-id demo-20min",
+    "drill": "node bin/branch-keeper.js drill",
     "dashboard": "node src/dashboard.js",
     "nightshift": "node src/cli.js --cycles 7 --interval-minutes 60"
   },
