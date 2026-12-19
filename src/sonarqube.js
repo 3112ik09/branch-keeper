@@ -10,6 +10,11 @@ const MEASURE_KEYS = [
   "alert_status",
 ];
 const DEFERRED = "SONAR_UNAVAILABLE_DEFERRED";
+const GATE_STATUS_MAP = { OK: "OK", ERROR: "ERROR", WARN: "WARN", NONE: "NONE" };
+
+function normalizeGateStatus(raw) {
+  return Object.hasOwn(GATE_STATUS_MAP, raw) ? GATE_STATUS_MAP[raw] : "UNKNOWN";
+}
 
 function sonarGet(path, sonarToken, fetchImpl) {
   const basic = Buffer.from(`${sonarToken}:`).toString("base64");
@@ -38,7 +43,7 @@ export async function checkSonarQualityGate({
       { headers: { Authorization: `Basic ${basic}` } }
     );
     const data = await res.json();
-    const status = data?.projectStatus?.status || "UNKNOWN";
+    const status = normalizeGateStatus(data?.projectStatus?.status);
     // "OK" = Passed, "NONE" = initial baseline commit before New Code period has delta
     return {
       ok: res.ok && (status === "OK" || status === "NONE"),
