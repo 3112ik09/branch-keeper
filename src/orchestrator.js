@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { agent, runAgent, tool } from "@future-agi/omega-sdk";
 import { defineTeam } from "@future-agi/omega-core";
-import { CheckpointStore } from "./checkpoint.js";
+import { CheckpointStore, isShiftBudgetExpired } from "./checkpoint.js";
 import { DEMO_SPRINT_BACKLOG, initDemoTargetRepo } from "./demo-target.js";
 import {
   branchExists,
@@ -11,13 +11,24 @@ import {
   getHeadSha,
   git,
   inspectBranchDelta,
+  preflightCheckBranch,
   prepareWorktree,
   pushBranchSafely,
   rankBranchesByOverlap,
   rollbackIntegrationTo,
+  runConfiguredCommand,
   runRepoTests,
   tryMergeBranch,
 } from "./git-worktree.js";
+import {
+  assertNoSandboxEscape,
+  buildDecisionCard,
+  captureRepoStatus,
+  loadContracts,
+  snapshotTestFiles,
+  verifyExistingTestsUntouched,
+  verifyFeatureManifests,
+} from "./guardrails.js";
 import { createShiftLogger } from "./logger.js";
 import { ContractMemory } from "./memory.js";
 import { writeMorningReport } from "./reporter.js";
@@ -30,6 +41,55 @@ import {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+const CONTRACTS_PROMPT_LIMIT = 4000;
+
+/** Formats CONTRACTS.md for a prompt ('' when the repo has none). */
+function contractsPromptBlock(contracts) {
+  const text = String(contracts ?? "").trim();
+  if (!text) return "";
+  return `\nSHARED CONTRACTS (CONTRACTS.md — must be respected):\n${text.slice(0, CONTRACTS_PROMPT_LIMIT)}\n`;
+}
+
+/** Pulls the Detective's `CLASSIFICATION: <LABEL>` verdict, falling back to a label mention. */
+function detectiveClassification(diagnosis) {
+  const explicit = /CLASSIFICATION:\s*([A-Z_]+)/i.exec(diagnosis);
+  if (explicit) return explicit[1].toUpperCase();
+  return /OPPOSITE_PRODUCT_INTENT/i.test(diagnosis) ? "OPPOSITE_PRODUCT_INTENT" : "";
+}
+
+/** Records a quarantined branch: Decision Card in escalations + quarantinedBranches + cycle exclusion. */
+function recordQuarantine(state, cardInput) {
+  const card = buildDecisionCard(cardInput);
+  state.escalations.push(card);
+  state.quarantinedBranches.push({
+    cycle: card.cycle,
+    branch: card.branch,
+    classification: card.classification,
+    reason: card.reason,
+  });
+  state.cycles[card.cycle].excludedBranches.push(card.branch);
+  return card;
+}
+
+/**
+ * Runs the configured test command, then build and playtest (when set), stopping at the first failure.
+ */
+function verifyIntegration(cwd, commands = {}) {
+  const stages = [
+    ["test", commands.test ?? "npm test"],
+    ["build", commands.build ?? ""],
+    ["playtest", commands.playtest ?? ""],
+  ];
+  let output = "";
+  for (const [stage, cmd] of stages) {
+    if (!cmd) continue;
+    const res = stage === "test" ? runRepoTests(cwd, 45000, cmd) : runConfiguredCommand(cwd, cmd, 120000);
+    output = res.output;
+    if (!res.passed) return { passed: false, output: `[${stage} failed]\n${res.output}` };
+  }
+  return { passed: true, output };
 }
 
 /**
@@ -78,7 +138,9 @@ export function buildOmegaNightCrew(model) {
     model,
     instructions:
       "You diagnose cross-branch integration breaks. Classify the failure into one of: " +
-      "GIT_CONFLICT, SEMANTIC_BREAK, or OPPOSITE_PRODUCT_INTENT, and state the 1-sentence root cause " +
+      "GIT_CONFLICT, SEMANTIC_BREAK, or OPPOSITE_PRODUCT_INTENT (the branches intentionally demand " +
+      "contradictory product behavior — never guess a winner). Begin your answer with " +
+      "`CLASSIFICATION: <LABEL>`, then state the 1-sentence root cause " +
       "and 1-sentence shared contract rule to save in Omega Memory.",
   });
 
@@ -147,7 +209,29 @@ export async function runNightShift({
     maxCycles: config.maxCycles,
     syncEveryMinutes: config.syncEveryMinutes,
     omegaTeamNodes: crew.teamGraph.nodes.map((n) => n.id),
+    tirionCallsUsed: 0,
+    quarantinedBranches: [],
   }));
+  state.tirionCallsUsed ??= 0;
+  state.quarantinedBranches ??= [];
+
+  const testCommand = config.commands?.test ?? "npm test";
+  const maxTirionCalls = Number(config.limits?.maxTirionCallsPerShift);
+  const maxHours = config.maxHours ?? config.limits?.maxHours;
+
+  /** Reserves one Tirion invocation against the per-shift budget; false (and logged) when exhausted. */
+  const reserveTirionCall = (agentName) => {
+    if (Number.isFinite(maxTirionCalls) && maxTirionCalls > 0 && state.tirionCallsUsed >= maxTirionCalls) {
+      logger.info(
+        `TIRION_BUDGET_REACHED: ${state.tirionCallsUsed}/${maxTirionCalls} Tirion calls used — skipping ${agentName}.`,
+        { agent: agentName, step: "TIRION_BUDGET_REACHED" }
+      );
+      return false;
+    }
+    state.tirionCallsUsed += 1;
+    checkpoints.save(state, `TIRION_CALL_${state.tirionCallsUsed}`);
+    return true;
+  };
 
   if (resumed) {
     logger.info(
@@ -167,6 +251,16 @@ export async function runNightShift({
   }
 
   for (let cycle = state.currentCycle; cycle <= config.maxCycles; cycle++) {
+    if (isShiftBudgetExpired(state, maxHours)) {
+      state.status = "BUDGET_EXPIRED";
+      checkpoints.save(state, `cycle-${cycle}:BUDGET_EXPIRED`);
+      logger.info(
+        `Shift wall-clock budget (${maxHours}h) expired before Cycle ${cycle} — stopping gracefully with BUDGET_EXPIRED.`,
+        { step: "BUDGET_EXPIRED" }
+      );
+      break;
+    }
+
     const cycleStartMs = Date.now();
     state.currentCycle = cycle;
     state.cycles[cycle] = state.cycles[cycle] || {
@@ -207,6 +301,8 @@ export async function runNightShift({
               return;
             }
 
+            if (!reserveTirionCall(w.agentName)) return;
+
             const wtDir = prepareWorktree({
               repoDir,
               worktreeDir: path.join(worktreesRoot, `wt-${w.id}`),
@@ -225,6 +321,7 @@ export async function runNightShift({
               prompt: w.task,
               provider: w.provider,
               baseModel: w.baseModel,
+              fallbackModels: config.models?.fallbacks,
               mode: "build",
               timeoutSeconds: config.workerTimeoutSeconds,
               pane: w.pane,
@@ -333,8 +430,40 @@ export async function runNightShift({
           continue;
         }
 
+        // Pre-flight: a branch that fails its own isolated tests is quarantined, never merged.
+        if (testCommand) {
+          const preflight = preflightCheckBranch({
+            repoDir,
+            worktreeBaseDir: worktreesRoot,
+            branchName,
+            testCommand,
+          });
+          if (!preflight.ok) {
+            const reason = `Branch fails its own tests (exit ${preflight.exitCode}) — not merged: ${redactSecrets(
+              preflight.output.slice(0, 180),
+              config.knownSecrets
+            )}`;
+            logger.info(`Pre-flight FAILED for ${branchName}: quarantined as BRANCH_SELF_BROKEN.`, {
+              agent: "Omega-Integrator",
+              step: "PREFLIGHT_BRANCH_SELF_BROKEN",
+            });
+            recordQuarantine(state, {
+              cycle,
+              branch: branchName,
+              classification: "BRANCH_SELF_BROKEN",
+              reason,
+              summary: `${branchName} fails ${testCommand} on its own, before any integration.`,
+            });
+            checkpoints.markStepDone(state, cycle, mergeStepKey, { outcome: "QUARANTINED" });
+            continue;
+          }
+        }
+
         const goodSha = getHeadSha(integrationDir);
-        const baselineTestCount = countRepoTests(integrationDir);
+        const contractsBlock = contractsPromptBlock(
+          loadContracts(integrationDir, config.contractsFile) ||
+            loadContracts(repoDir, config.contractsFile)
+        );
         logger.info(`Integrating branch ${branchName} onto ${config.integrationBranch}...`, {
           agent: "Omega-Integrator",
           step: "MERGE_ATTEMPT",
@@ -343,7 +472,7 @@ export async function runNightShift({
         const mergeRes = tryMergeBranch(integrationDir, branchName);
         fs.rmSync(path.join(integrationDir, "OMEGA-MEMORY.md"), { force: true });
         let testRes = mergeRes.mergedCleanly
-          ? runRepoTests(integrationDir)
+          ? verifyIntegration(integrationDir, config.commands)
           : { passed: false, output: mergeRes.output };
 
         if (mergeRes.mergedCleanly && testRes.passed) {
@@ -370,6 +499,7 @@ export async function runNightShift({
             `Branch "${branchName}" failed integration onto "${config.integrationBranch}".\n` +
               `Failure type: ${failureKind}\n` +
               `Conflicted files: ${mergeRes.conflictedFiles.join(", ") || "none (Git merged cleanly!)"}\n` +
+              `${contractsBlock}` +
               `Test/Git output:\n${testRes.output.slice(0, 1800)}`
           );
           diagnosis = redactSecrets(
@@ -387,27 +517,47 @@ export async function runNightShift({
           });
         }
 
-        if (/OPPOSITE_PRODUCT_INTENT/i.test(diagnosis)) {
+        // Opposite product intent is never guessed: roll back and hand the decision to a human.
+        if (detectiveClassification(diagnosis) === "OPPOSITE_PRODUCT_INTENT") {
           rollbackIntegrationTo(integrationDir, goodSha);
-          state.cycles[cycle].excludedBranches.push(branchName);
-          state.escalations.push({
+          recordQuarantine(state, {
             cycle,
             branch: branchName,
+            classification: "OPPOSITE_PRODUCT_INTENT",
             reason: `Opposite product behavior detected — left out safely for human decision: ${diagnosis}`,
+            summary: diagnosis,
           });
           checkpoints.markStepDone(state, cycle, mergeStepKey, { outcome: "ESCALATED" });
           continue;
         }
 
+        // Re-creates the failing merge after a rejected fix attempt so the next attempt starts clean.
+        const restoreFailingMerge = () => {
+          rollbackIntegrationTo(integrationDir, goodSha);
+          const again = tryMergeBranch(integrationDir, branchName);
+          fs.rmSync(path.join(integrationDir, "OMEGA-MEMORY.md"), { force: true });
+          testRes = again.mergedCleanly
+            ? verifyIntegration(integrationDir, config.commands)
+            : { passed: false, output: again.output };
+        };
+
         // Bounded Tirion Repair Loop (max 3 attempts, never deleting tests!)
         let repaired = false;
         let usedAttempts = 0;
+        let stopReason = "";
         for (let attempt = 1; attempt <= config.maxFixAttempts; attempt++) {
+          if (!reserveTirionCall("Tirion-Fixer")) {
+            stopReason = "Tirion call budget reached";
+            break;
+          }
           usedAttempts = attempt;
           logger.info(
             `Tirion Fixer attempt ${attempt}/${config.maxFixAttempts} for ${branchName}...`,
             { agent: "Tirion-Fixer", step: `FIX_ATTEMPT_${attempt}` }
           );
+
+          const testSnapshot = snapshotTestFiles(integrationDir);
+          const repoStatusBefore = captureRepoStatus(repoDir);
 
           await runTirionPrompt({
             tirionBin: config.tirionBin,
@@ -415,10 +565,12 @@ export async function runNightShift({
             prompt:
               `Fix the ${failureKind} caused by merging branch "${branchName}" into "${config.integrationBranch}".\n` +
               `Diagnosis: ${diagnosis}\n` +
+              contractsBlock +
               `Failing output:\n${testRes.output.slice(0, 1800)}\n\n` +
-              `RULES: Do NOT delete or weaken any test in test/. Update application code so both branches' features work together and \`npm test\` passes.`,
+              `RULES: Do NOT delete or weaken any test in test/. Update application code so both branches' features work together and \`${testCommand || "npm test"}\` passes.`,
             provider: "google",
             baseModel: config.geminiModel,
+            fallbackModels: config.models?.fallbacks,
             mode: "build",
             timeoutSeconds: config.workerTimeoutSeconds,
             pane: "omega",
@@ -429,17 +581,37 @@ export async function runNightShift({
           });
 
           fs.rmSync(path.join(integrationDir, "OMEGA-MEMORY.md"), { force: true });
-          const currentTestCount = countRepoTests(integrationDir);
-          testRes = runRepoTests(integrationDir);
 
-          if (currentTestCount < baselineTestCount) {
-            logger.info(
-              `SAFETY BLOCK: Fix attempt reduced test count (${currentTestCount} < ${baselineTestCount}). Rejecting!`,
-              { agent: "Omega-Verifier", step: "TEST_WEAKENING_BLOCKED" }
-            );
-            repaired = false;
+          let escaped = false;
+          try {
+            assertNoSandboxEscape(repoDir, repoStatusBefore);
+          } catch (err) {
+            if (err.code !== "SANDBOX_ESCAPE") throw err;
+            escaped = true;
+            logger.info(`SAFETY BLOCK: ${redactSecrets(err.message, config.knownSecrets)} Rejecting fix!`, {
+              agent: "Omega-Verifier",
+              step: "SANDBOX_ESCAPE",
+            });
+          }
+
+          const testGuard = verifyExistingTestsUntouched(integrationDir, testSnapshot);
+          if (!testGuard.ok) {
+            logger.info(`SAFETY BLOCK: ${testGuard.violations.join("; ")}. Rejecting fix!`, {
+              agent: "Omega-Verifier",
+              step: "TEST_WEAKENING_BLOCKED",
+            });
+          }
+
+          if (escaped || !testGuard.ok) {
+            restoreFailingMerge();
+            if (escaped) {
+              stopReason = "SANDBOX_ESCAPE: worker mutated the main repo";
+              break;
+            }
             continue;
           }
+
+          testRes = verifyIntegration(integrationDir, config.commands);
 
           if (testRes.passed) {
             const dirty = git(integrationDir, ["status", "--porcelain"]);
@@ -482,21 +654,40 @@ export async function runNightShift({
           });
         } else {
           logger.info(
-            `Could not safely repair ${branchName} after ${config.maxFixAttempts} attempts — rolling back to last good commit and flagging in Morning Report.`,
+            `Could not safely repair ${branchName} after ${usedAttempts}/${config.maxFixAttempts} attempts${stopReason ? ` (${stopReason})` : ""} — rolling back to last good commit and quarantining.`,
             { agent: "Omega-Verifier", step: "ROLLBACK_EXCLUDED" }
           );
           rollbackIntegrationTo(integrationDir, goodSha);
-          state.cycles[cycle].excludedBranches.push(branchName);
-          state.escalations.push({
+          const lastError = redactSecrets(testRes.output.slice(0, 180), config.knownSecrets);
+          recordQuarantine(state, {
             cycle,
             branch: branchName,
-            reason: `Excluded after ${config.maxFixAttempts} failed repair attempts. Last error: ${testRes.output.slice(0, 180)}`,
+            classification: "REPAIR_EXHAUSTED",
+            reason: `Excluded after ${usedAttempts} failed repair attempt(s)${stopReason ? ` (${stopReason})` : ""}. Last error: ${lastError}`,
+            summary: diagnosis,
           });
           checkpoints.markStepDone(state, cycle, mergeStepKey, { outcome: "EXCLUDED" });
         }
       }
 
       state.cycles[cycle].finalTestCount = countRepoTests(integrationDir);
+
+      const manifests = verifyFeatureManifests(integrationDir, {
+        runCommand: runConfiguredCommand,
+        testCommand,
+        playtestCommand: config.commands?.playtest ?? "",
+      });
+      state.cycles[cycle].featureManifests = {
+        total: manifests.total,
+        passed: manifests.passed,
+        failed: manifests.failed,
+      };
+      if (manifests.total > 0) {
+        logger.info(
+          `Feature manifests: ${manifests.passed}/${manifests.total} verified (${manifests.failed} failed).`,
+          { agent: "Omega-Verifier", step: `CYCLE_${cycle}_FEATURE_MANIFESTS` }
+        );
+      }
     }
 
     // -------------------------------------------------------------------------
@@ -569,8 +760,8 @@ export async function runNightShift({
     }
   }
 
-  state.status = "COMPLETED";
-  checkpoints.save(state, "SHIFT_COMPLETED");
+  if (state.status !== "BUDGET_EXPIRED") state.status = "COMPLETED";
+  checkpoints.save(state, state.status === "COMPLETED" ? "SHIFT_COMPLETED" : "SHIFT_STOPPED_BUDGET_EXPIRED");
 
   const storedLessons = await memory.listLessons();
   const report = writeMorningReport({

@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { stripSensitiveWorkerEnv } from "./guardrails.js";
 import { redactSecrets } from "./security/redact.js";
 
 const SAFETY_CONTRACT = [
@@ -9,10 +10,10 @@ const SAFETY_CONTRACT = [
 ].join("\n");
 
 /**
- * Runs Tirion headlessly (`tirion --prompt`) inside `cwd` with live streaming to the agent's pane log.
- * Supports switching between Anthropic Claude and Google Gemini per worker.
+ * Single headless Tirion launch (`tirion --prompt`) inside `cwd` with live streaming to the pane log.
+ * The child env is stripped of GITHUB_TOKEN / SONAR_TOKEN / DISCORD_WEBHOOK_URL.
  */
-export function runTirionPrompt({
+function spawnTirionOnce({
   tirionBin,
   cwd,
   prompt,
@@ -60,7 +61,7 @@ export function runTirionPrompt({
 
     const proc = spawn(tirionBin, args, {
       cwd,
-      env: { ...process.env, ...childEnv },
+      env: stripSensitiveWorkerEnv({ ...process.env, ...childEnv }),
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -97,6 +98,33 @@ export function runTirionPrompt({
       });
     });
   });
+}
+
+/** Splits a fallback entry (`provider:model` or bare `model`) into provider + model. */
+function parseFallbackModel(entry, defaultProvider) {
+  const text = String(entry);
+  const sep = text.indexOf(":");
+  if (sep === -1) return { provider: defaultProvider, baseModel: text };
+  return { provider: text.slice(0, sep) || defaultProvider, baseModel: text.slice(sep + 1) };
+}
+
+/**
+ * Runs Tirion headlessly inside `cwd`. Supports Anthropic Claude and Google Gemini per worker.
+ * If the primary model exits non-zero and `fallbackModels` is set, retries once with the first fallback.
+ */
+export async function runTirionPrompt({ fallbackModels = [], ...options }) {
+  const primary = await spawnTirionOnce(options);
+  const fallback = fallbackModels.find((m) => typeof m === "string" && m.trim());
+  if (primary.ok || !fallback) return primary;
+
+  const next = parseFallbackModel(fallback.trim(), options.provider ?? "google");
+  options.logger?.paneLog(
+    options.pane ?? "omega",
+    options.agentName ?? "Tirion",
+    "TIRION_MODEL_FALLBACK",
+    `Primary model failed (exit ${primary.exitCode}); retrying once with fallback ${next.provider}:${next.baseModel}`
+  );
+  return spawnTirionOnce({ ...options, ...next });
 }
 
 /**

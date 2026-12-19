@@ -1,0 +1,59 @@
+=== Branch Keeper Tirion Build Session (Step 3) ===
+Started: 2026-12-19T14:00:52.734Z
+Provider: anthropic
+Command: tirion --mode build --access workspace
+===================================================
+
+tirion: session sess_313a403156017ea3
+tool: read_slice
+tool: glob, {src,test,bin}/**
+tool: read_slice, src/demo-target.js
+tool: grep, runNightShift|runTirionPrompt|loadConfig\(|tirionCallsUsed|status ===|\.status\b
+tool: grep, escalations|maxHours|status|excludedBranches|quarantin
+tool: grep
+tool: grep, failed: expected value at line 1 column 62
+tool: grep, maxHours|runMinutes|escalations
+tool: write_file, /Users/ishu/Kaggle_comp/branch_keeper/src/guardrails.js
+tool: apply_patch, src/git-worktree.js
+tool: read_slice, src/tirion-runner.js
+tool: apply_patch, src/tirion-runner.js
+tool: apply_patch, src/orchestrator.js
+tool: read_slice, src/orchestrator.js
+tool: apply_patch, src/orchestrator.js
+tool: read_slice
+tool: read_slice, failed: key must be a string at line 1 column 52
+tool: read_slice, src/orchestrator.js
+tool: apply_patch, src/orchestrator.js
+tool: read_slice, src/orchestrator.js
+tool: apply_patch, src/orchestrator.js
+tool: write_file, /Users/ishu/Kaggle_comp/branch_keeper/test/guardrails.test.js
+tool: shell, npm test 2>&1 | tail -40
+Step 3 is implemented and `npm test` passes: 18 tests, 0 failures. That covers the 11 existing tests plus 7 new ones in `test/guardrails.test.js`. I did not commit, because the request didn't ask for one. The changes are uncommitted.
+
+The orchestrator wiring itself is not exercised by any test. I did not run `runNightShift` end to end, and Tirion and the Omega agents were not called.
+
+**What changed**
+- **`src/guardrails.js` (new):** exports everything you listed: `loadContracts`, `verifyFeatureManifests`, `snapshotTestFiles`, `verifyExistingTestsUntouched`, `captureRepoStatus`, `assertNoSandboxEscape`, `stripSensitiveWorkerEnv` and `buildDecisionCard`.
+- **`src/git-worktree.js`:** `preflightCheckBranch` runs the test command on the branch in a temporary worktree and removes it afterwards.
+- **`src/tirion-runner.js`:** worker processes get an environment with `GITHUB_TOKEN`, `GH_TOKEN`, `SONAR_TOKEN` and `DISCORD_WEBHOOK_URL` removed. `fallbackModels` is supported: if the primary model exits non-zero, it retries once with the first fallback and logs it.
+- **`src/orchestrator.js`:**
+  - At the start of each cycle it checks the wall-clock budget and stops with status `BUDGET_EXPIRED` if it has run out.
+  - `tirionCallsUsed` is saved in the checkpoint, and `TIRION_BUDGET_REACHED` is logged when the call limit is hit.
+  - `CONTRACTS.md` is included in the Detective and Fixer prompts.
+  - A branch that fails its own tests is quarantined as `BRANCH_SELF_BROKEN` before merging, and the other branches still merge.
+  - An `OPPOSITE_PRODUCT_INTENT` verdict rolls back the merge and quarantines the branch. Exhausted repairs are quarantined as `REPAIR_EXHAUSTED`. Each quarantine adds a Decision Card to `state.escalations` and an entry to `state.quarantinedBranches`.
+  - Before each Fixer attempt it snapshots the test files and the main repo's `git status`. After the attempt, a deleted test, a reduced test count or a change to the main repo rejects it. A rejected attempt re-creates the failing merge for the next one, and a sandbox escape stops repairs for that branch.
+  - Tests run through `config.commands.test`, then build and playtest if configured. After the merge loop, `{ total, passed, failed }` from the feature manifests is recorded on the cycle.
+
+**Assumptions**
+- **Snapshot shape:** `snapshotTestFiles` returns `{ files: { "test/x.test.js": { count, contentHash } }, totalTestCount }`.
+- **Playtest checks:** a `playtest:` feature check fails if no playtest command is configured.
+- **Preflight worktree:** `preflightCheckBranch` uses `git worktree add --detach`, because the branch is usually already checked out in a worker worktree.
+- **Detective verdict:** the Detective is now asked to start its answer with `CLASSIFICATION: <LABEL>`, and the orchestrator reads that. A bare mention of `OPPOSITE_PRODUCT_INTENT` in the text still counts.
+- **Budget accounting:** each `runTirionPrompt` call counts once toward `maxTirionCallsPerShift`, including a fallback retry. Detective calls through the Omega SDK are not counted.
+- **Conflicted merges:** the test snapshot is taken after the merge, so conflict markers in a test file can inflate its count. A correct resolution could then look like a reduction and be rejected, which makes the repair fail rather than letting a weakened test through.
+tirion: completed in 4m 01s, 21 tool calls, 2 failed, 11 files, claude-sonnet-5-5, 1,102,651 input and 30,073 output tokens, $0.60, session sess_313a403156017ea3
+
+===================================================
+Finished: 2026-12-19T14:04:55.347Z
+Exit code: 0

@@ -232,6 +232,35 @@ export function countRepoTests(cwd) {
   return count;
 }
 
+/**
+ * Pre-flight health check: runs `testCommand` against `branchName` alone in a throwaway
+ * detached worktree (so it works even if the branch is checked out elsewhere), then cleans up.
+ * A failure means the branch is BRANCH_SELF_BROKEN and must not be merged.
+ */
+export function preflightCheckBranch({
+  repoDir,
+  worktreeBaseDir,
+  branchName,
+  testCommand = "npm test",
+  timeoutMs = 45000,
+}) {
+  const realRepo = ensureRealDir(repoDir);
+  const baseDir = ensureRealDir(worktreeBaseDir);
+  const wtDir = fs.mkdtempSync(path.join(baseDir, "preflight-"));
+
+  try {
+    git(realRepo, ["worktree", "add", "--detach", wtDir, branchName]);
+    const { passed, exitCode, output } = runConfiguredCommand(wtDir, testCommand, timeoutMs);
+    return { ok: passed, exitCode, output };
+  } catch (err) {
+    return { ok: false, exitCode: 1, output: String(err.stderr || err.message).trim() };
+  } finally {
+    spawnSync(GIT_BIN, ["worktree", "remove", "--force", wtDir], { cwd: realRepo });
+    fs.rmSync(wtDir, { recursive: true, force: true });
+    spawnSync(GIT_BIN, ["worktree", "prune"], { cwd: realRepo });
+  }
+}
+
 export const STEP_TRAILER_KEY = "Branch-Keeper-Step";
 
 function escapeBasicRegex(text) {
