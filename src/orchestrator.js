@@ -33,7 +33,9 @@ import { createShiftLogger } from "./logger.js";
 import { ContractMemory } from "./memory.js";
 import { writeMorningReport } from "./reporter.js";
 import { redactSecrets } from "./security/redact.js";
-import { checkSonarQualityGate } from "./sonarqube.js";
+import { upsertReadyPullRequest } from "./github-pr.js";
+import { syncBackMergedBranches, tagReleaseCandidate, writeAgentHandoffs } from "./handoffs.js";
+import { checkSonarQualityGate, fetchSonarMeasures, waitForSonarAnalysis } from "./sonarqube.js";
 import {
   runTirionPrompt,
   runTirionSecretScan,
@@ -71,6 +73,55 @@ function recordQuarantine(state, cardInput) {
   });
   state.cycles[card.cycle].excludedBranches.push(card.branch);
   return card;
+}
+
+/**
+ * After a green cycle: tags the release candidate, syncs merged branches back (never quarantined ones),
+ * writes per-agent handoffs, and upserts the single ready-for-morning pull request.
+ */
+async function publishGreenCycle({ config, state, cycle, repoDir, logger }) {
+  const { mergedBranches, excludedBranches } = state.cycles[cycle];
+  const integrationSha = getHeadSha(repoDir, config.integrationBranch);
+  const tag = tagReleaseCandidate(repoDir, cycle, integrationSha);
+  const syncResults = syncBackMergedBranches({
+    repoDir,
+    integrationSha,
+    mergedBranches,
+    quarantinedBranches: excludedBranches,
+  });
+  const files = writeAgentHandoffs({
+    repoDir,
+    cycleNum: cycle,
+    integrationBranch: config.integrationBranch,
+    integrationSha,
+    tag,
+    mergedBranches,
+    quarantinedBranches: excludedBranches,
+    fixes: state.fixes.filter((f) => f.cycle === cycle),
+    escalations: state.escalations.filter((e) => e.cycle === cycle),
+  });
+  state.cycles[cycle].handoff = { tag, integrationSha, syncResults, files };
+  logger.info(`Release candidate ${tag} tagged; ${files.length} agent handoff(s) written.`, {
+    step: `CYCLE_${cycle}_HANDOFFS`,
+  });
+
+  if (config.pushRemote && config.secrets.githubToken && config.repoSlug) {
+    const pr = await upsertReadyPullRequest({
+      repoSlug: config.repoSlug,
+      headBranch: config.integrationBranch,
+      baseBranch: config.baseBranch,
+      title: `Branch Keeper: ${config.integrationBranch} (${tag})`,
+      body:
+        `Merged: ${mergedBranches.join(", ") || "none"}\n` +
+        `Quarantined: ${excludedBranches.join(", ") || "none"}\n` +
+        `Release candidate: ${tag} (${integrationSha})`,
+      githubToken: config.secrets.githubToken,
+      knownSecrets: config.knownSecrets,
+    });
+    logger.info(`Pull request: ${pr.ok ? `${pr.action} #${pr.number}` : pr.error || pr.reason}`, {
+      step: "GITHUB_PR",
+    });
+  }
 }
 
 /**
@@ -250,6 +301,15 @@ export async function runNightShift({
     git(repoDir, ["branch", config.integrationBranch, config.baseBranch]);
   }
 
+  const sonarEnabled = Boolean(config.secrets.sonarToken && config.sonarProjectKey);
+  const readSonarMeasures = () =>
+    fetchSonarMeasures({
+      projectKey: config.sonarProjectKey,
+      sonarToken: config.secrets.sonarToken,
+      knownSecrets: config.knownSecrets,
+    });
+  if (sonarEnabled && !state.sonarBefore) state.sonarBefore = await readSonarMeasures();
+
   for (let cycle = state.currentCycle; cycle <= config.maxCycles; cycle++) {
     if (isShiftBudgetExpired(state, maxHours)) {
       state.status = "BUDGET_EXPIRED";
@@ -269,6 +329,9 @@ export async function runNightShift({
       excludedBranches: [],
       branchesChecked: 0,
     };
+    state.cycles[cycle].startSha ??= getHeadSha(repoDir, config.integrationBranch);
+    let integrationDir = null;
+    let sonarRolledBack = false;
     checkpoints.save(state, `cycle-${cycle}:START`);
 
     logger.info(`=== Cycle ${cycle}/${config.maxCycles} started ===`, {
@@ -412,7 +475,7 @@ export async function runNightShift({
       // -----------------------------------------------------------------------
       // STEP 4: Sequential Integration + Detective + Tirion Fixer (max 3 tries)
       // -----------------------------------------------------------------------
-      const integrationDir = prepareWorktree({
+      integrationDir = prepareWorktree({
         repoDir,
         worktreeDir: path.join(worktreesRoot, "wt-integration"),
         branchName: config.integrationBranch,
@@ -725,6 +788,42 @@ export async function runNightShift({
         });
       }
 
+      // Once per cycle, on the final integrated commit. Outages defer; only a real red gate rolls back.
+      if (integrationDir && config.sonar?.waitForAnalysis && sonarEnabled && config.sonar?.projectKey) {
+        const res = await waitForSonarAnalysis({
+          projectKey: config.sonarProjectKey,
+          sonarToken: config.secrets.sonarToken,
+          commitSha: getHeadSha(integrationDir),
+          timeoutMs: 180000,
+          knownSecrets: config.knownSecrets,
+        });
+        state.cycles[cycle].sonarGate = res.status;
+        logger.info(`Sonar analysis wait: ${res.status}${res.deferred ? " (deferred)" : ""}`, {
+          agent: "Omega-Verifier",
+          step: `CYCLE_${cycle}_SONAR_WAIT`,
+        });
+        if (!res.ok && !res.deferred && config.sonar?.rollbackOnRedGate) {
+          rollbackIntegrationTo(integrationDir, state.cycles[cycle].startSha);
+          state.cycles[cycle].mergedBranches = [];
+          state.cycles[cycle].sonarGate = "SONAR_GATE_ROLLBACK";
+          sonarRolledBack = true;
+          logger.info("Red SonarQube gate: integration rolled back to the cycle start.", {
+            agent: "Omega-Verifier",
+            step: "SONAR_GATE_ROLLBACK",
+          });
+        }
+      }
+
+      if (integrationDir && !sonarRolledBack) {
+        try {
+          await publishGreenCycle({ config, state, cycle, repoDir, logger });
+        } catch (err) {
+          logger.info(`Handoff step failed: ${redactSecrets(err.message, config.knownSecrets)}`, {
+            step: `CYCLE_${cycle}_HANDOFFS_FAILED`,
+          });
+        }
+      }
+
       checkpoints.markStepDone(state, cycle, "QUALITY_GATES", {
         secretScanClean: secretScan.clean,
         sonarStatus: sonar.status,
@@ -760,6 +859,7 @@ export async function runNightShift({
     }
   }
 
+  if (sonarEnabled) state.sonarAfter = await readSonarMeasures();
   if (state.status !== "BUDGET_EXPIRED") state.status = "COMPLETED";
   checkpoints.save(state, state.status === "COMPLETED" ? "SHIFT_COMPLETED" : "SHIFT_STOPPED_BUDGET_EXPIRED");
 

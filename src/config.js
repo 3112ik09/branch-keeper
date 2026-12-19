@@ -246,6 +246,7 @@ export function loadConfig(overrides = {}) {
     tirionBin: overrides.tirionBin ?? "/Users/ishu/.local/bin/tirion",
     omegaBin: overrides.omegaBin ?? "/opt/homebrew/bin/omega",
     pushRemote: Boolean(overrides.pushRemote ?? false),
+    repoSlug: overrides.repoSlug ?? get("GITHUB_REPO"),
     secrets,
     knownSecrets,
   };

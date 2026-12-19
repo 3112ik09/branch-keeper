@@ -1,0 +1,49 @@
+=== Branch Keeper Tirion Build Session (Step 4) ===
+Started: 2026-12-19T14:15:53.491Z
+Provider: anthropic
+Command: tirion --mode build --access workspace
+===================================================
+
+tirion: session sess_b6a123333383bde7
+tool: read_slice
+tool: glob, {src,test}/**/*.js
+tool: read_slice, src/orchestrator.js
+tool: grep, export function buildDecisionCard
+tool: read_slice, test/guardrails.test.js
+tool: grep, sonarBefore|lastSonarStatus|repoSlug|sonarAfter
+tool: apply_patch, src/sonarqube.js
+tool: write_file, src/github-pr.js
+tool: write_file, src/handoffs.js
+tool: write_file, src/handoffs.js, failed: invalid tool arguments: unknown field `contents`, expected one of `path`, `content`, `expected_sha256`, `allow_literal_redaction_marker`, `then_run`
+tool: write_file, src/handoffs.js
+tool: apply_patch, src/config.js
+tool: grep, fixes|escalations
+tool: write_file, test/hardening-and-handoffs.test.js
+tool: shell, npm test 2>&1 | tail -40
+Step 4 is implemented, and `npm test` passes: 24 of 24, which is the 18 existing tests plus 6 new ones. I didn't run a full overnight shift, so the orchestrator wiring is covered only by the existing tests.
+
+**What changed**
+- **`src/sonarqube.js`:**
+  - Added `fetchSonarMeasures` and `waitForSonarAnalysis`. Both defer with `SONAR_UNAVAILABLE_DEFERRED` on a timeout, a 5xx or a network error, and never throw.
+  - `checkSonarQualityGate` takes an optional `fetchImpl`, defaulting to `fetch`, so existing callers are unaffected.
+- **`src/github-pr.js`:** `upsertReadyPullRequest` looks for an open PR on the head branch first. It PATCHes the PR if one exists and POSTs a new one otherwise. Errors come back redacted.
+- **`src/handoffs.js`:**
+  - Added `tagReleaseCandidate`, `syncBackMergedBranches` and `writeAgentHandoffs`.
+  - The rebase runs in a temporary detached worktree, aborts on conflict, then moves the branch ref with `git update-ref`. This keeps the main working tree untouched, even though the agent worktrees still have those branches checked out.
+- **`src/orchestrator.js`:**
+  - Captures `state.sonarBefore` at shift start and `state.sonarAfter` at shift end.
+  - After the quality-gate push, each cycle waits for Sonar on the final integrated commit. On a real red gate with `rollbackOnRedGate`, it resets to the cycle's start SHA and records `SONAR_GATE_ROLLBACK`.
+  - A new `publishGreenCycle` helper runs only when the cycle had something to integrate and wasn't rolled back. It tags, syncs merged branches back, writes handoffs and upserts the PR. A failure there is logged and never crashes the shift.
+- **`test/hardening-and-handoffs.test.js`:** covers the cases you listed, using fake fetch and a temporary git repo.
+
+**Assumptions**
+- **Git binary:** `GIT_BIN` isn't exported from `src/git-worktree.js`, so I used the exported `git()` helper, which already uses it.
+- **Repo slug:** `config.repoSlug` didn't exist, so I added it in `src/config.js`. It comes from a `repoSlug` override or the `GITHUB_REPO` environment variable.
+- **Sonar wait:** it runs after the push, since Sonar can only analyze a commit that's on the remote. It matches the commit against each analysis's `revision` field. It only runs when `config.sonar.waitForAnalysis` is true, which is off by default.
+- **Rollback and remote:** a red-gate rollback is local only. The already-pushed commit stays on the remote until the next force-with-lease push.
+- **Handoff files:** they're named from the branch with unsafe characters replaced, for example `agent/merged` becomes `agent-merged.md`. They're written into the target repo's `handoffs/` folder, as you specified.
+tirion: completed in 2m 37s, 14 tool calls, 8 files, claude-sonnet-5-5, 561,035 input and 21,417 output tokens, $0.43, session sess_b6a123333383bde7
+
+===================================================
+Finished: 2026-12-19T14:18:31.860Z
+Exit code: 0
