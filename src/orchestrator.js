@@ -3,6 +3,7 @@ import path from "node:path";
 import { agent, runAgent, tool } from "@future-agi/omega-sdk";
 import { defineTeam } from "@future-agi/omega-core";
 import { CheckpointStore, isShiftBudgetExpired } from "./checkpoint.js";
+import { loadBacklogTasksForCycle } from "./backlog.js";
 import { DEMO_SPRINT_BACKLOG, initDemoTargetRepo } from "./demo-target.js";
 import {
   branchExists,
@@ -384,7 +385,8 @@ export async function runNightShift({
     });
 
     const baseRef = config.integrationBranch;
-    const cycleWorkers = backlog[cycle] || [];
+    const repoBacklogTasks = loadBacklogTasksForCycle(repoDir, config.agents || [], cycle);
+    const cycleWorkers = repoBacklogTasks ?? backlog[cycle] ?? [];
 
     // -------------------------------------------------------------------------
     // STEP 1 & 2: Prepare isolated worktrees + run 3 parallel Claude & Gemini workers
@@ -478,7 +480,13 @@ export async function runNightShift({
     // -------------------------------------------------------------------------
     // STEP 3: Omega Scout — Discover branches with new commits & rank merge order
     // -------------------------------------------------------------------------
-    const candidateNames = cycleWorkers.map((w) => w.branch);
+    const candidateNames =
+      cycleWorkers.length > 0
+        ? cycleWorkers.map((w) => w.branch)
+        : listMatchingBranches(repoDir, config.branchPatterns || [], [
+            config.baseBranch,
+            config.integrationBranch,
+          ]);
     const deltas = candidateNames
       .map((branch) => ({ branch, ...inspectBranchDelta(repoDir, baseRef, branch) }))
       .filter((d) => d.exists && d.commitCount > 0);
