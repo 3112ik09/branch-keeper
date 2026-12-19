@@ -16,11 +16,22 @@ const NPM_BIN =
     "/usr/bin/npm",
   ].find((p) => fs.existsSync(p)) || "/usr/bin/npm";
 
+const SAFE_GIT_REF = /^[A-Za-z0-9._/@^{}~-]+$/;
+
+export function sanitizeGitRef(ref, label = "git ref") {
+  const value = String(ref || "").trim();
+  if (!value || value.startsWith("-") || value.includes("..") || !SAFE_GIT_REF.test(value)) {
+    throw new Error(`Unsafe ${label}: ${value}`);
+  }
+  return value;
+}
+
 /**
  * Runs a git command inside `cwd` and returns trimmed stdout.
  */
 export function git(cwd, args, extraEnv = {}) {
-  return execFileSync(GIT_BIN, args, {
+  const safeArgs = args.map((a) => String(a));
+  return execFileSync(GIT_BIN, safeArgs, {
     cwd,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...extraEnv },
     encoding: "utf8",
@@ -52,6 +63,8 @@ export function branchExists(repoDir, branchName) {
  * Creates or resets an isolated git worktree folder on `branchName` starting from `baseRef`.
  */
 export function prepareWorktree({ repoDir, worktreeDir, branchName, baseRef }) {
+  const safeBranch = sanitizeGitRef(branchName, "branchName");
+  const safeBase = sanitizeGitRef(baseRef, "baseRef");
   const realRepo = ensureRealDir(repoDir);
   const parentDir = ensureRealDir(path.dirname(worktreeDir));
   const targetDir = path.join(parentDir, path.basename(worktreeDir));
@@ -63,7 +76,7 @@ export function prepareWorktree({ repoDir, worktreeDir, branchName, baseRef }) {
     fs.rmSync(targetDir, { recursive: true, force: true });
   }
 
-  git(realRepo, ["worktree", "add", "-B", branchName, targetDir, baseRef]);
+  git(realRepo, ["worktree", "add", "-B", safeBranch, targetDir, safeBase]);
   return fs.realpathSync(targetDir);
 }
 
@@ -109,8 +122,9 @@ export function rankBranchesByOverlap(branchDeltas) {
  * Attempts `git merge --no-edit <branchName>` inside `integrationDir`.
  */
 export function tryMergeBranch(integrationDir, branchName) {
+  const safeBranch = sanitizeGitRef(branchName, "branchName");
   const preMergeSha = getHeadSha(integrationDir);
-  const res = spawnSync(GIT_BIN, ["merge", "--no-edit", branchName], {
+  const res = spawnSync(GIT_BIN, ["merge", "--no-edit", "--", safeBranch], {
     cwd: integrationDir,
     encoding: "utf8",
   });
@@ -147,8 +161,9 @@ export function tryMergeBranch(integrationDir, branchName) {
  * Restores `integrationDir` back to `goodSha` if a branch repair fails or must be excluded.
  */
 export function rollbackIntegrationTo(integrationDir, goodSha) {
+  const safeSha = sanitizeGitRef(goodSha, "goodSha");
   spawnSync(GIT_BIN, ["merge", "--abort"], { cwd: integrationDir });
-  git(integrationDir, ["reset", "--hard", goodSha]);
+  git(integrationDir, ["reset", "--hard", safeSha]);
   git(integrationDir, ["clean", "-fd"]);
 }
 
@@ -340,13 +355,14 @@ export function listMatchingBranches(repoDir, patterns, excludeBranches = []) {
     .split(/\r?\n/)
     .filter(Boolean)
     .filter((name) => !excluded.has(name) && matchers.some((re) => re.test(name)))
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
 }
 
 /**
  * Zero-leak Git push using an ephemeral 0o700 GIT_ASKPASS script (never touches .git/config or argv).
  */
 export function pushBranchSafely({ repoDir, branchName, githubToken, knownSecrets = [] }) {
+  const safeBranch = sanitizeGitRef(branchName, "branchName");
   const askpassPath = path.join(os.tmpdir(), `bk-askpass-${process.pid}-${Date.now()}.sh`);
   fs.writeFileSync(
     askpassPath,
@@ -355,7 +371,7 @@ export function pushBranchSafely({ repoDir, branchName, githubToken, knownSecret
   );
 
   try {
-    const out = execFileSync(GIT_BIN, ["push", "-u", "origin", branchName, "--force-with-lease"], {
+    const out = execFileSync(GIT_BIN, ["push", "-u", "origin", "--force-with-lease", "--", safeBranch], {
       cwd: repoDir,
       env: {
         ...process.env,

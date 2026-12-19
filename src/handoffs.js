@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ensureRealDir, git } from "./git-worktree.js";
+import { ensureRealDir, git, sanitizeGitRef } from "./git-worktree.js";
 
 const REBASE_IDENTITY = {
   GIT_COMMITTER_NAME: "Branch Keeper Sync",
@@ -10,29 +10,32 @@ const REBASE_IDENTITY = {
 
 /** Tags the integrated commit as release candidate `v0.<cycle>.0-rc.1` and returns the tag name. */
 export function tagReleaseCandidate(repoDir, cycleNum, sha) {
-  const tag = `v0.${cycleNum}.0-rc.1`;
-  git(repoDir, ["tag", "-f", tag, sha]);
+  const tag = sanitizeGitRef(`v0.${cycleNum}.0-rc.1`, "tag");
+  const safeSha = sanitizeGitRef(sha, "sha");
+  git(repoDir, ["tag", "-f", tag, safeSha]);
   return tag;
 }
 
 /** Rebases `branch` onto `integrationSha` in a throwaway worktree; the main working tree is untouched. */
 function rebaseInTempWorktree(repoDir, branch, integrationSha) {
+  const safeBranch = sanitizeGitRef(branch, "branch");
+  const safeSha = sanitizeGitRef(integrationSha, "integrationSha");
   const wtDir = fs.mkdtempSync(path.join(ensureRealDir(os.tmpdir()), "bk-sync-"));
   try {
-    git(repoDir, ["worktree", "add", "--detach", wtDir, branch]);
+    git(repoDir, ["worktree", "add", "--detach", wtDir, safeBranch]);
     try {
-      git(wtDir, ["rebase", integrationSha], REBASE_IDENTITY);
+      git(wtDir, ["rebase", safeSha], REBASE_IDENTITY);
     } catch {
       try {
         git(wtDir, ["rebase", "--abort"]);
       } catch {
         // no rebase in progress
       }
-      return { branch, synced: false, reason: "REBASE_CONFLICT" };
+      return { branch: safeBranch, synced: false, reason: "REBASE_CONFLICT" };
     }
     const sha = git(wtDir, ["rev-parse", "HEAD"]);
-    git(repoDir, ["update-ref", `refs/heads/${branch}`, sha]);
-    return { branch, synced: true, sha };
+    git(repoDir, ["update-ref", `refs/heads/${safeBranch}`, sha]);
+    return { branch: safeBranch, synced: true, sha };
   } finally {
     try {
       git(repoDir, ["worktree", "remove", "--force", wtDir]);
