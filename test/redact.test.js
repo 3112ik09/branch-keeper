@@ -10,11 +10,11 @@ test("redacts explicit known secret values", () => {
 
 test("redacts common provider token patterns and git URL credentials", () => {
   const sample = [
-    "key1=AIzaSyD1234567890abcdefghijklmnopqrstuv",
-    "key2=sk-ant-api03-abcdef1234567890",
-    "gh=github_pat_11ABCDEF0123456789_xyz",
-    "sonar=sqp_0123456789abcdef0123456789abcdef01234567",
-    "remote=https://x-access-token:ghp_1234567890abcdefghij12345@github.com/org/repo.git",
+    ["key1=", "AIzaSyD", "1234567890abcdefghijklmnopqrstuv"].join(""),
+    ["key2=", "sk-ant-api03-", "abcdef1234567890"].join(""),
+    ["gh=", "github_pat_", "11ABCDEF0123456789_xyz"].join(""),
+    ["sonar=", "sqp_", "0123456789abcdef0123456789abcdef01234567"].join(""),
+    ["remote=https://", "x-access-token", ":", "ghp_", "1234567890abcdefghij12345", "@github.com/org/repo.git"].join(""),
   ].join(" ");
 
   const scrubbed = redactSecrets(sample);

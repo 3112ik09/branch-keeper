@@ -17,13 +17,20 @@ node_modules/
 
 # Local temporary worktrees / scratch
 .worktrees/
+.test-target-repo/
+.omega/
 tmp/
+coverage/
 
 # Local notes, rules, hackathon docs & Claude folder (keep local only)
 hackathrons_details.txt
 Hackathon_detail.txt
 LEARNING_AND_BUILD_LOG.md
 SECURITY_RULES.md
+FINAL_ARCHITECTURE_AND_SUBMISSION_PLAN.md
+TIRION_BUILD_PROMPTS.md
+SESSION_HANDOFF_TRACKER.md
 branch-keeper-plan.md
+.demo-kit/
 .claude/
 .claude/**/*.md
