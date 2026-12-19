@@ -39,9 +39,9 @@ OUT_FULL="${DIR}/before-after-comparison.mp4"
 echo "Stitching 3-way horizontal comparison -> ${OUT_3WAY}"
 "$FFMPEG" -y -i "$SHIP" -i "$VISUALS" -i "$WAVES" \
   -filter_complex "\
-    [0:v]scale=640:480:force_original_aspect_ratio=decrease,pad=640:480:(ow-iw)/2:(oh-ih)/2:color=#050814,fps=30,drawtext=text='BEFORE: agent/ship':x=(w-text_w)/2:y=14:fontsize=24:fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=6[v0]; \
-    [1:v]scale=640:480:force_original_aspect_ratio=decrease,pad=640:480:(ow-iw)/2:(oh-ih)/2:color=#050814,fps=30,drawtext=text='BEFORE: agent/visuals':x=(w-text_w)/2:y=14:fontsize=24:fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=6[v1]; \
-    [2:v]scale=640:480:force_original_aspect_ratio=decrease,pad=640:480:(ow-iw)/2:(oh-ih)/2:color=#050814,fps=30,drawtext=text='BEFORE: agent/waves':x=(w-text_w)/2:y=14:fontsize=24:fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=6[v2]; \
+    [0:v]scale=640:480:force_original_aspect_ratio=decrease,pad=640:480:(ow-iw)/2:(oh-ih)/2:color=#050814,fps=30,setsar=1[v0]; \
+    [1:v]scale=640:480:force_original_aspect_ratio=decrease,pad=640:480:(ow-iw)/2:(oh-ih)/2:color=#050814,fps=30,setsar=1[v1]; \
+    [2:v]scale=640:480:force_original_aspect_ratio=decrease,pad=640:480:(ow-iw)/2:(oh-ih)/2:color=#050814,fps=30,setsar=1[v2]; \
     [v0][v1][v2]hstack=inputs=3:shortest=1[out]" \
   -map "[out]" -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$OUT_3WAY"
 
@@ -52,7 +52,7 @@ if [[ -n "$FINAL" ]]; then
   "$FFMPEG" -y -i "$OUT_3WAY" -i "$FINAL" \
     -filter_complex "\
       [0:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=#050814,fps=30,setsar=1[b]; \
-      [1:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=#050814,fps=30,setsar=1,drawtext=text='AFTER OVERNIGHT SHIFT: ready-for-morning (ALL AGENTS INTEGRATED)':x=(w-text_w)/2:y=24:fontsize=32:fontcolor=#00f5d4:box=1:boxcolor=black@0.75:boxborderw=8[a]; \
+      [1:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=#050814,fps=30,setsar=1[a]; \
       [b][a]concat=n=2:v=1:a=0[out]" \
     -map "[out]" -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$OUT_FULL"
   echo "Saved: ${OUT_FULL}"
