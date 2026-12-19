@@ -11,6 +11,7 @@ import {
   getHeadSha,
   git,
   inspectBranchDelta,
+  listMatchingBranches,
   preflightCheckBranch,
   prepareWorktree,
   pushBranchSafely,
@@ -31,6 +32,8 @@ import {
 } from "./guardrails.js";
 import { createShiftLogger } from "./logger.js";
 import { ContractMemory } from "./memory.js";
+import { captureBranchVisuals } from "./branch-media.js";
+import { writeEvidenceManifest } from "./evidence-pack.js";
 import { writeMorningReport } from "./reporter.js";
 import { redactSecrets } from "./security/redact.js";
 import { upsertReadyPullRequest } from "./github-pr.js";
@@ -118,8 +121,47 @@ async function publishGreenCycle({ config, state, cycle, repoDir, logger }) {
       githubToken: config.secrets.githubToken,
       knownSecrets: config.knownSecrets,
     });
+    if (pr.ok) state.prUrl = pr.url;
     logger.info(`Pull request: ${pr.ok ? `${pr.action} #${pr.number}` : pr.error || pr.reason}`, {
       step: "GITHUB_PR",
+    });
+  }
+}
+
+/** Records per-branch SVG frames in `state.branchMedia` when the target repo ships scripts/playtest.js. */
+function captureBeforeMediaIfAvailable({ config, state, repoDir, runId, logger }) {
+  if (state.branchMediaBefore?.length > 0) return;
+  const discovered = listMatchingBranches(repoDir, config.branchPatterns || [], [
+    config.baseBranch,
+    config.integrationBranch,
+  ]);
+  const branches = [...new Set([config.baseBranch, ...discovered])];
+  try {
+    const media = captureBranchVisuals({
+      repoDir,
+      branches,
+      outDir: path.join(config.runsDir, `${runId}-media`, "before"),
+    });
+    if (media.length > 0) state.branchMediaBefore = media;
+  } catch (err) {
+    logger.info(`Before-shift branch visuals skipped: ${redactSecrets(err.message, config.knownSecrets)}`, {
+      step: "BRANCH_MEDIA_BEFORE_SKIPPED",
+    });
+  }
+}
+
+function captureMediaIfAvailable({ config, state, repoDir, runId, logger }) {
+  try {
+    const afterMedia = captureBranchVisuals({
+      repoDir,
+      branches: [config.integrationBranch],
+      outDir: path.join(config.runsDir, `${runId}-media`, "after"),
+    });
+    const combined = [...(state.branchMediaBefore || []), ...afterMedia];
+    if (combined.length > 0) state.branchMedia = combined;
+  } catch (err) {
+    logger.info(`Branch visuals skipped: ${redactSecrets(err.message, config.knownSecrets)}`, {
+      step: "BRANCH_MEDIA_SKIPPED",
     });
   }
 }
@@ -300,6 +342,9 @@ export async function runNightShift({
   if (!branchExists(repoDir, config.integrationBranch)) {
     git(repoDir, ["branch", config.integrationBranch, config.baseBranch]);
   }
+
+  state.testCountStart ??= countRepoTests(repoDir);
+  captureBeforeMediaIfAvailable({ config, state, repoDir, runId, logger });
 
   const sonarEnabled = Boolean(config.secrets.sonarToken && config.sonarProjectKey);
   const readSonarMeasures = () =>
@@ -863,6 +908,8 @@ export async function runNightShift({
   if (state.status !== "BUDGET_EXPIRED") state.status = "COMPLETED";
   checkpoints.save(state, state.status === "COMPLETED" ? "SHIFT_COMPLETED" : "SHIFT_STOPPED_BUDGET_EXPIRED");
 
+  captureMediaIfAvailable({ config, state, repoDir, runId, logger });
+
   const storedLessons = await memory.listLessons();
   const report = writeMorningReport({
     runsDir: config.runsDir,
@@ -874,6 +921,12 @@ export async function runNightShift({
 
   logger.info(`Shift complete! Morning Report written to ${report.mdPath}`, {
     step: "MORNING_REPORT_READY",
+  });
+
+  // Last write of the shift: the manifest hashes every run file, so nothing may be logged after it.
+  writeEvidenceManifest(config.runsDir, {
+    fileFilter: (file) => file.startsWith(runId),
+    outFile: `${runId}-SHA256SUMS.txt`,
   });
 
   return { runId, state, report, logPath: logger.textLogPath, jsonlPath: logger.jsonlPath };

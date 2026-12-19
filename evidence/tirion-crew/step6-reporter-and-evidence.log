@@ -1,0 +1,53 @@
+=== Branch Keeper Tirion Build Session (Step 6) ===
+Started: 2026-12-19T14:34:09.639Z
+Provider: anthropic
+Command: tirion --mode build --access workspace
+===================================================
+
+tirion: session sess_cd9a924235f63c4e
+tool: read_slice
+tool: glob, {src,test,bin,scripts}/**/*.js
+tool: grep, state\.(\w+)|sonarBefore|handoff|prUrl|escalations|quarantine|repeatedSteps|featuresVerified|testCount
+tool: shell, cat src/handoffs.js | head -80; grep -n "export" src/sonarqube.js src/security/redact.js src/guardrails.js; sed -n 1,40p test/hardening-and-handoffs.test.js
+tool: read_slice, src/orchestrator.js
+tool: read_slice, src/orchestrator.js
+tool: read_slice, src/orchestrator.js
+tool: read_slice, src/guardrails.js
+tool: grep, recoveries|repeatedSteps|html_url|prUrl|--record|playtest
+tool: shell, grep -n "return\|files.push" src/handoffs.js | tail -20; grep -rn "writeMorningReport" src test bin | grep -v "^src/reporter"; ls runs | head -5; ls .test-target-repo | head; ls .test-target-repo/scripts 2>/dev/null
+tool: shell, grep -n "return\|files.push" src/handoffs.js | tail -20; grep -rn "writeMorningReport" src test bin | grep -v "^src/reporter"; ls runs | head -5; ls .test-target-repo | head; ls .test-target-repo/scripts 2>/dev/null, failed: exit 1
+tool: grep, MORNING|Morning|report\.(md|html|markdown)|mdPath|startedAt
+tool: grep, startedAt|status:
+tool: read_slice, src/handoffs.js
+tool: read_slice, src/security/redact.js
+tool: write_file, src/evidence-pack.js
+tool: write_file, src/branch-media.js
+tool: write_file, src/reporter.js
+tool: apply_patch, src/orchestrator.js
+tool: write_file, test/reporter-and-evidence.test.js
+tool: shell, npm test 2>&1 | tail -40
+Step 6 is in place and `npm test` passes: 28 of 28, which is the 24 existing tests plus 4 new ones. Nothing ran against a repo that has `scripts/playtest.js`, so the branch-visuals path is untested beyond the no-script case. The manifest and report are wired into `runNightShift`, but I didn't run a full shift to confirm that wiring.
+
+- **`src/evidence-pack.js`:** `writeEvidenceManifest(runDir, { fileFilter, outFile })` hashes every file under `runDir`, including subfolders. It writes sorted `<sha256>  <file>` lines in a form `sha256sum -c` can check, skips its own file, and returns `{ manifestPath, count, entries }`.
+- **`src/branch-media.js`:** `captureBranchVisuals` returns `[]` when the repo has no `scripts/playtest.js`. Otherwise it records each branch in a temporary detached worktree and always cleans the worktree up. A failing branch is recorded as `ok: false` instead of crashing. It runs the playtest through the existing `runConfiguredCommand`, which maps `node` to `process.execPath` and strips `NODE_TEST_CONTEXT`.
+- **`src/reporter.js`:**
+  - **Output:** the report now has eight sections: Shift Summary, Sonar before/after table, fixes, lessons, crash recovery, Decision Cards, Per-Agent Handoffs and the Branch Visual Comparison. The Branch Visual Comparison appears only when `state.branchMedia` has entries. It writes the Markdown, HTML and `<runId>-metrics.json`, and returns `{ mdPath, htmlPath, metricsPath, markdown, metrics }`.
+  - **Security:** HTML text is escaped. SVG frames are embedded as `<img src="data:image/svg+xml;base64,…">`, so scripts in a frame can't run. All output goes through `redactSecrets`.
+  - **Rewrite:** I rewrote the HTML. It now renders real tables, cards and a grid instead of one escaped `<pre>` block.
+- **`src/orchestrator.js`:**
+  - It records `state.testCountStart` and `state.prUrl`.
+  - It captures branch media before the report. It covers the base branch, every merged or quarantined branch, and the integration branch, in that order.
+  - Last, it writes `runs/<runId>-SHA256SUMS.txt` over every file whose name starts with the run ID. Nothing is logged after that, so the hashes stay valid.
+
+**Assumptions**
+- **Playtest output:** the `--record` output format wasn't specified. I read `summary.json` from the output folder if it exists, otherwise I use the last line of the playtest's output. The frame is `frame-02.svg` or the first `.svg`.
+- **Media location:** frames go under `runs/<runId>-media/<branch>/`, so the manifest covers them.
+- **Branches merged:** this counts unique branches across all cycles.
+- **Features verified:** this comes from the latest cycle's manifest.
+- **Test count end:** this is the latest cycle's `finalTestCount`.
+- **Missing Sonar data:** a missing Sonar measure shows as `n/a`.
+tirion: completed in 2m 26s, 20 tool calls, 1 failed, 9 files, claude-sonnet-5-5, 480,974 input and 18,315 output tokens, $0.38, session sess_cd9a924235f63c4e
+
+===================================================
+Finished: 2026-12-19T14:36:37.366Z
+Exit code: 0
