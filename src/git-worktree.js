@@ -4,11 +4,23 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { redactSecrets } from "./security/redact.js";
 
+const GIT_BIN =
+  ["/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git"].find((p) => fs.existsSync(p)) ||
+  "/usr/bin/git";
+
+const NPM_BIN =
+  [
+    path.join(path.dirname(process.execPath), "npm"),
+    "/opt/homebrew/bin/npm",
+    "/usr/local/bin/npm",
+    "/usr/bin/npm",
+  ].find((p) => fs.existsSync(p)) || "/usr/bin/npm";
+
 /**
  * Runs a git command inside `cwd` and returns trimmed stdout.
  */
 export function git(cwd, args, extraEnv = {}) {
-  return execFileSync("git", args, {
+  return execFileSync(GIT_BIN, args, {
     cwd,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...extraEnv },
     encoding: "utf8",
@@ -30,7 +42,7 @@ export function getHeadSha(cwd, ref = "HEAD") {
 }
 
 export function branchExists(repoDir, branchName) {
-  const res = spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/heads/${branchName}`], {
+  const res = spawnSync(GIT_BIN, ["show-ref", "--verify", "--quiet", `refs/heads/${branchName}`], {
     cwd: repoDir,
   });
   return res.status === 0;
@@ -47,7 +59,7 @@ export function prepareWorktree({ repoDir, worktreeDir, branchName, baseRef }) {
   git(realRepo, ["worktree", "prune"]);
 
   if (fs.existsSync(targetDir)) {
-    spawnSync("git", ["worktree", "remove", "--force", targetDir], { cwd: realRepo });
+    spawnSync(GIT_BIN, ["worktree", "remove", "--force", targetDir], { cwd: realRepo });
     fs.rmSync(targetDir, { recursive: true, force: true });
   }
 
@@ -98,7 +110,7 @@ export function rankBranchesByOverlap(branchDeltas) {
  */
 export function tryMergeBranch(integrationDir, branchName) {
   const preMergeSha = getHeadSha(integrationDir);
-  const res = spawnSync("git", ["merge", "--no-edit", branchName], {
+  const res = spawnSync(GIT_BIN, ["merge", "--no-edit", branchName], {
     cwd: integrationDir,
     encoding: "utf8",
   });
@@ -113,7 +125,7 @@ export function tryMergeBranch(integrationDir, branchName) {
     };
   }
 
-  const unmerged = spawnSync("git", ["diff", "--name-only", "--diff-filter=U"], {
+  const unmerged = spawnSync(GIT_BIN, ["diff", "--name-only", "--diff-filter=U"], {
     cwd: integrationDir,
     encoding: "utf8",
   });
@@ -135,7 +147,7 @@ export function tryMergeBranch(integrationDir, branchName) {
  * Restores `integrationDir` back to `goodSha` if a branch repair fails or must be excluded.
  */
 export function rollbackIntegrationTo(integrationDir, goodSha) {
-  spawnSync("git", ["merge", "--abort"], { cwd: integrationDir });
+  spawnSync(GIT_BIN, ["merge", "--abort"], { cwd: integrationDir });
   git(integrationDir, ["reset", "--hard", goodSha]);
   git(integrationDir, ["clean", "-fd"]);
 }
@@ -146,7 +158,7 @@ export function rollbackIntegrationTo(integrationDir, goodSha) {
 export function runRepoTests(cwd, timeoutMs = 45000) {
   const cleanEnv = { ...process.env };
   delete cleanEnv.NODE_TEST_CONTEXT;
-  const res = spawnSync("npm", ["test"], {
+  const res = spawnSync(NPM_BIN, ["test"], {
     cwd,
     env: cleanEnv,
     encoding: "utf8",
@@ -188,7 +200,7 @@ export function pushBranchSafely({ repoDir, branchName, githubToken, knownSecret
   );
 
   try {
-    const out = execFileSync("git", ["push", "-u", "origin", branchName, "--force-with-lease"], {
+    const out = execFileSync(GIT_BIN, ["push", "-u", "origin", branchName, "--force-with-lease"], {
       cwd: repoDir,
       env: {
         ...process.env,

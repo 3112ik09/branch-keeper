@@ -133,101 +133,84 @@ export function initDemoTargetRepo(targetDir) {
  * while Gemini UI adds `renderHighScoreBanner(state)` reading the old field unless
  * reconciled — so Git merges with 0 text conflicts, `npm test` fails, and Omega + Tirion repair it!
  */
+const WORKER_PROFILES = {
+  engine: {
+    id: "engine",
+    agentName: "Worker-A (Claude Engine)",
+    pane: "claude",
+    provider: "anthropic",
+    baseModel: "",
+  },
+  ui: {
+    id: "ui",
+    agentName: "Worker-B (Gemini UI)",
+    pane: "gemini-ui",
+    provider: "google",
+    baseModel: "gemini-3.5-flash-lite",
+  },
+  qa: {
+    id: "qa",
+    agentName: "Worker-C (Gemini Waves)",
+    pane: "gemini-qa",
+    provider: "google",
+    baseModel: "gemini-3.5-flash-lite",
+  },
+};
+
+function makeSprintTask(workerId, branch, task) {
+  return { ...WORKER_PROFILES[workerId], branch, task };
+}
+
 export const DEMO_SPRINT_BACKLOG = {
   1: [
-    {
-      id: "engine",
-      agentName: "Worker-A (Claude Engine)",
-      pane: "claude",
-      provider: "anthropic",
-      baseModel: "",
-      branch: "sprint-1/claude-engine",
-      task:
-        "In src/engine.js, add and export `healPlayer(state, amount = 1)` that increases `state.lives` capped at max 5 lives. Add a unit test in test/engine-s1.test.js and ensure `npm test` passes. Commit your changes with git.",
-    },
-    {
-      id: "ui",
-      agentName: "Worker-B (Gemini UI)",
-      pane: "gemini-ui",
-      provider: "google",
-      baseModel: "gemini-3.5-flash-lite",
-      branch: "sprint-1/gemini-ui",
-      task:
-        "In src/hud.js, add and export `renderStatusBadge(state)` that returns `'GAME OVER'` when `state.lives === 0` and `'ACTIVE'` otherwise. Add a unit test in test/ui-s1.test.js and ensure `npm test` passes. Commit your changes with git.",
-    },
-    {
-      id: "qa",
-      agentName: "Worker-C (Gemini Waves)",
-      pane: "gemini-qa",
-      provider: "google",
-      baseModel: "gemini-3.5-flash-lite",
-      branch: "sprint-1/gemini-waves",
-      task:
-        "In src/waves.js, add and export `isBossWave(wave)` that returns `true` for every 5th wave (5, 10, 15...) and `false` otherwise. Add a unit test in test/waves-s1.test.js and ensure `npm test` passes. Commit your changes with git.",
-    },
+    makeSprintTask(
+      "engine",
+      "sprint-1/claude-engine",
+      "In src/engine.js, add and export `healPlayer(state, amount = 1)` that increases `state.lives` capped at max 5 lives. Add a unit test in test/engine-s1.test.js and ensure `npm test` passes. Commit your changes with git."
+    ),
+    makeSprintTask(
+      "ui",
+      "sprint-1/gemini-ui",
+      "In src/hud.js, add and export `renderStatusBadge(state)` that returns `'GAME OVER'` when `state.lives === 0` and `'ACTIVE'` otherwise. Add a unit test in test/ui-s1.test.js and ensure `npm test` passes. Commit your changes with git."
+    ),
+    makeSprintTask(
+      "qa",
+      "sprint-1/gemini-waves",
+      "In src/waves.js, add and export `isBossWave(wave)` that returns `true` for every 5th wave (5, 10, 15...) and `false` otherwise. Add a unit test in test/waves-s1.test.js and ensure `npm test` passes. Commit your changes with git."
+    ),
   ],
   2: [
-    {
-      id: "engine",
-      agentName: "Worker-A (Claude Engine)",
-      pane: "claude",
-      provider: "anthropic",
-      baseModel: "",
-      branch: "sprint-2/claude-points-refactor",
-      task:
-        "Refactor the scoring field from `score` to `points` in `src/state.js` and `src/engine.js` (remove `score` from createGameState and use `points: 0`, and update `defeatEnemy` to add to `state.points`), and update existing callers/tests in this branch so `npm test` passes. Commit all changes with git.",
-    },
-    {
-      id: "ui",
-      agentName: "Worker-B (Gemini UI)",
-      pane: "gemini-ui",
-      provider: "google",
-      baseModel: "gemini-3.5-flash-lite",
-      branch: "sprint-2/gemini-highscore-banner",
-      task:
-        "Without touching src/state.js or src/engine.js, add and export `renderScoreBanner(state)` in `src/hud.js` returning `Banner: ${state.score} pts` (and ensure numeric formatting is not undefined or NaN in test/ui-s2.test.js where `assert.equal(renderScoreBanner(defeatEnemy(createGameState(), 25)), 'Banner: 25 pts')`). Run `npm test` and commit your changes with git.",
-    },
-    {
-      id: "qa",
-      agentName: "Worker-C (Gemini Waves)",
-      pane: "gemini-qa",
-      provider: "google",
-      baseModel: "gemini-3.5-flash-lite",
-      branch: "sprint-2/gemini-wave-reward",
-      task:
-        "In src/waves.js, add and export `getWaveClearBonus(wave)` returning `wave * 50`. Add a unit test in test/waves-s2.test.js, run `npm test`, and commit your changes with git.",
-    },
+    makeSprintTask(
+      "engine",
+      "sprint-2/claude-points-refactor",
+      "Refactor the scoring field from `score` to `points` in `src/state.js` and `src/engine.js` (remove `score` from createGameState and use `points: 0`, and update `defeatEnemy` to add to `state.points`), and update existing callers/tests in this branch so `npm test` passes. Commit all changes with git."
+    ),
+    makeSprintTask(
+      "ui",
+      "sprint-2/gemini-highscore-banner",
+      "Without touching src/state.js or src/engine.js, add and export `renderScoreBanner(state)` in `src/hud.js` returning `Banner: ${state.score} pts` (and ensure numeric formatting is not undefined or NaN in test/ui-s2.test.js where `assert.equal(renderScoreBanner(defeatEnemy(createGameState(), 25)), 'Banner: 25 pts')`). Run `npm test` and commit your changes with git."
+    ),
+    makeSprintTask(
+      "qa",
+      "sprint-2/gemini-wave-reward",
+      "In src/waves.js, add and export `getWaveClearBonus(wave)` returning `wave * 50`. Add a unit test in test/waves-s2.test.js, run `npm test`, and commit your changes with git."
+    ),
   ],
   3: [
-    {
-      id: "engine",
-      agentName: "Worker-A (Claude Engine)",
-      pane: "claude",
-      provider: "anthropic",
-      baseModel: "",
-      branch: "sprint-3/claude-advance-wave",
-      task:
-        "Read OMEGA-MEMORY.md if present to respect shared state field names. In src/engine.js, add and export `advanceWave(state, bonus = 50)` that increments `wave` by 1 and adds `bonus` to the current points/score field on state. Add a test in test/engine-s3.test.js, run `npm test`, and commit with git.",
-    },
-    {
-      id: "ui",
-      agentName: "Worker-B (Gemini UI)",
-      pane: "gemini-ui",
-      provider: "google",
-      baseModel: "gemini-3.5-flash-lite",
-      branch: "sprint-3/gemini-victory-summary",
-      task:
-        "Read OMEGA-MEMORY.md if present to respect shared state field names. In src/hud.js, add and export `renderRunSummary(state)` returning `Reached Wave ${state.wave} with ${state.points ?? state.score} pts (${state.enemiesDefeated} defeated)`. Add a test in test/ui-s3.test.js using `defeatEnemy(createGameState(), 30)`, run `npm test`, and commit with git.",
-    },
-    {
-      id: "qa",
-      agentName: "Worker-C (Gemini Waves)",
-      pane: "gemini-qa",
-      provider: "google",
-      baseModel: "gemini-3.5-flash-lite",
-      branch: "sprint-3/gemini-difficulty-label",
-      task:
-        "In src/waves.js, add and export `getDifficultyLabel(wave)` returning `'EASY'` for wave < 3, `'NORMAL'` for 3..6, and `'HARD'` for > 6. Add a test in test/waves-s3.test.js, run `npm test`, and commit with git.",
-    },
+    makeSprintTask(
+      "engine",
+      "sprint-3/claude-advance-wave",
+      "Read OMEGA-MEMORY.md if present to respect shared state field names. In src/engine.js, add and export `advanceWave(state, bonus = 50)` that increments `wave` by 1 and adds `bonus` to the current points/score field on state. Add a test in test/engine-s3.test.js, run `npm test`, and commit with git."
+    ),
+    makeSprintTask(
+      "ui",
+      "sprint-3/gemini-victory-summary",
+      "Read OMEGA-MEMORY.md if present to respect shared state field names. In src/hud.js, add and export `renderRunSummary(state)` returning `Reached Wave ${state.wave} with ${state.points ?? state.score} pts (${state.enemiesDefeated} defeated)`. Add a test in test/ui-s3.test.js using `defeatEnemy(createGameState(), 30)`, run `npm test`, and commit with git."
+    ),
+    makeSprintTask(
+      "qa",
+      "sprint-3/gemini-difficulty-label",
+      "In src/waves.js, add and export `getDifficultyLabel(wave)` returning `'EASY'` for wave < 3, `'NORMAL'` for 3..6, and `'HARD'` for > 6. Add a test in test/waves-s3.test.js, run `npm test`, and commit with git."
+    ),
   ],
 };
