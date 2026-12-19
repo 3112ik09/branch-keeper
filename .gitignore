@@ -25,6 +25,7 @@ coverage/
 # Local notes, rules, hackathon docs & Claude folder (keep local only)
 hackathrons_details.txt
 Hackathon_detail.txt
+BUILD_PROGRESS.md
 LEARNING_AND_BUILD_LOG.md
 SECURITY_RULES.md
 FINAL_ARCHITECTURE_AND_SUBMISSION_PLAN.md
