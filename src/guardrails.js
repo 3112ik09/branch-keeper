@@ -59,7 +59,7 @@ function listFiles(dir, predicate) {
       found.push(full);
     }
   }
-  return found.sort();
+  return found.sort((a, b) => a.localeCompare(b));
 }
 
 function testPatternExists(repoDir, pattern) {
