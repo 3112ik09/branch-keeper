@@ -137,16 +137,26 @@ function formatMediaSummary(summary) {
   return String(summary ?? "");
 }
 
+function toSvgDataUri(filePath) {
+  return `data:image/svg+xml;base64,${fs.readFileSync(filePath).toString("base64")}`;
+}
+
 function gallerySection(runsDir, branchMedia) {
   if (!Array.isArray(branchMedia) || branchMedia.length === 0) return null;
   const items = branchMedia.map((media) => {
     const hasFrame = media.framePath && fs.existsSync(media.framePath);
+    const frameUris = (media.framePaths || [])
+      .filter((p) => p && fs.existsSync(p))
+      .map(toSvgDataUri);
+    const svgUri = hasFrame ? toSvgDataUri(media.framePath) : frameUris[0] || null;
     return {
       branch: media.branch,
       ok: Boolean(media.ok),
+      diffStat: media.diffStat || "",
       summary: formatMediaSummary(media.summary),
       href: hasFrame ? encodeURI(posixRelative(runsDir, media.framePath)) : null,
-      svgUri: hasFrame ? `data:image/svg+xml;base64,${fs.readFileSync(media.framePath).toString("base64")}` : null,
+      svgUri,
+      frameUris,
     };
   });
   return { title: "Before vs. After: Branch Visual Comparison", blocks: [{ gallery: items }] };
@@ -174,7 +184,8 @@ function markdownBlock(block) {
   }
   return block.gallery.map((g) => {
     const frame = g.href ? `[SVG frame](${g.href})` : "no frame captured";
-    return `- **${g.branch}** (${g.ok ? "playtest OK" : "playtest FAILED"}): ${g.summary || "no summary"} · ${frame}`;
+    const diff = g.diffStat ? ` · changes: ${g.diffStat}` : "";
+    return `- **${g.branch}** (${g.ok ? "playtest OK" : "playtest FAILED"}): ${g.summary || "no summary"}${diff} · ${frame}`;
   });
 }
 
@@ -191,11 +202,16 @@ function htmlFields(fields) {
 }
 
 function htmlGalleryItem(g) {
+  const framesAttr =
+    g.frameUris && g.frameUris.length > 1
+      ? ` class="anim-frame" data-frames="${esc(JSON.stringify(g.frameUris))}"`
+      : "";
   const image = g.svgUri
-    ? `<img src="${g.svgUri}" alt="${esc(g.branch)} frame" />`
+    ? `<img src="${g.svgUri}"${framesAttr} alt="${esc(g.branch)} frame" />`
     : `<p class="muted">no frame captured</p>`;
   const badge = `<span class="badge ${g.ok ? "ok" : "bad"}">${g.ok ? "playtest OK" : "playtest FAILED"}</span>`;
-  return `<figure class="card">${image}<figcaption><b>${esc(g.branch)}</b> ${badge}<br>${esc(g.summary)}</figcaption></figure>`;
+  const diffHtml = g.diffStat ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(g.diffStat)}</div>` : "";
+  return `<figure class="card">${image}<figcaption><b>${esc(g.branch)}</b> ${badge}${diffHtml}<div style="font-size:12px;margin-top:4px">${esc(g.summary)}</div></figcaption></figure>`;
 }
 
 function htmlBlock(block) {
@@ -240,6 +256,16 @@ function renderHtml(runId, sections) {
 <body>
   <h1>Morning Report — Branch Keeper (${esc(runId)})</h1>
   ${body}
+  <script>
+    document.querySelectorAll("img.anim-frame").forEach((img) => {
+      try {
+        const frames = JSON.parse(img.dataset.frames || "[]");
+        if (frames.length < 2) return;
+        let idx = 0;
+        setInterval(() => { idx = (idx + 1) % frames.length; img.src = frames[idx]; }, 450);
+      } catch {}
+    });
+  </script>
 </body>
 </html>
 `;
