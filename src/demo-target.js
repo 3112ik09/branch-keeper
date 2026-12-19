@@ -2,6 +2,69 @@ import fs from "node:fs";
 import path from "node:path";
 import { ensureRealDir, git } from "./git-worktree.js";
 
+const DEMO_PACKAGE_JSON = {
+  name: "arcade-wave-defender",
+  version: "0.1.0",
+  type: "module",
+  scripts: { test: "node --test" },
+};
+
+const DEMO_SOURCE_FILES = {
+  "src/state.js": `export function createGameState() {
+  return {
+    score: 0,
+    lives: 3,
+    wave: 1,
+    enemiesDefeated: 0,
+  };
+}
+`,
+  "src/engine.js": `export function defeatEnemy(state, baseReward = 10) {
+  return {
+    ...state,
+    score: state.score + baseReward,
+    enemiesDefeated: state.enemiesDefeated + 1,
+  };
+}
+
+export function takeHit(state, damage = 1) {
+  return {
+    ...state,
+    lives: Math.max(0, state.lives - damage),
+  };
+}
+`,
+  "src/hud.js": `export function renderHud(state) {
+  return \`Wave \${state.wave} | Score: \${state.score} | Lives: \${state.lives}\`;
+}
+`,
+  "src/waves.js": `export function getWaveEnemyCount(wave) {
+  return 3 + wave * 2;
+}
+`,
+  "test/game.test.js": `import test from "node:test";
+import assert from "node:assert/strict";
+import { createGameState } from "../src/state.js";
+import { defeatEnemy, takeHit } from "../src/engine.js";
+import { renderHud } from "../src/hud.js";
+import { getWaveEnemyCount } from "../src/waves.js";
+
+test("initial state and HUD render cleanly", () => {
+  const s0 = createGameState();
+  const s1 = defeatEnemy(s0, 15);
+  assert.match(renderHud(s1), /Score: 15/);
+  assert.equal(s1.enemiesDefeated, 1);
+});
+
+test("taking hits never drops lives below zero and wave count scales", () => {
+  const s0 = createGameState();
+  const hurt = takeHit(s0, 10);
+  assert.equal(hurt.lives, 0);
+  assert.equal(getWaveEnemyCount(2), 7);
+});
+`,
+};
+
 /**
  * Bootstraps a clean, modular target Git repository ("Arcade Wave Defender")
  * so our 3 parallel Claude + Gemini agents have real modular code and unit tests
@@ -18,100 +81,12 @@ export function initDemoTargetRepo(targetDir) {
 
   fs.writeFileSync(
     path.join(repo, "package.json"),
-    JSON.stringify(
-      {
-        name: "arcade-wave-defender",
-        version: "0.1.0",
-        type: "module",
-        scripts: { test: "node --test" },
-      },
-      null,
-      2
-    ) + "\n"
+    `${JSON.stringify(DEMO_PACKAGE_JSON, null, 2)}\n`
   );
 
-  fs.writeFileSync(
-    path.join(repo, "src/state.js"),
-    [
-      "export function createGameState() {",
-      "  return {",
-      "    score: 0,",
-      "    lives: 3,",
-      "    wave: 1,",
-      "    enemiesDefeated: 0,",
-      "  };",
-      "}",
-      "",
-    ].join("\n")
-  );
-
-  fs.writeFileSync(
-    path.join(repo, "src/engine.js"),
-    [
-      "export function defeatEnemy(state, baseReward = 10) {",
-      "  return {",
-      "    ...state,",
-      "    score: state.score + baseReward,",
-      "    enemiesDefeated: state.enemiesDefeated + 1,",
-      "  };",
-      "}",
-      "",
-      "export function takeHit(state, damage = 1) {",
-      "  return {",
-      "    ...state,",
-      "    lives: Math.max(0, state.lives - damage),",
-      "  };",
-      "}",
-      "",
-    ].join("\n")
-  );
-
-  fs.writeFileSync(
-    path.join(repo, "src/hud.js"),
-    [
-      "export function renderHud(state) {",
-      "  return `Wave ${state.wave} | Score: ${state.score} | Lives: ${state.lives}`;",
-      "}",
-      "",
-    ].join("\n")
-  );
-
-  fs.writeFileSync(
-    path.join(repo, "src/waves.js"),
-    [
-      "export function getWaveEnemyCount(wave) {",
-      "  return 3 + wave * 2;",
-      "}",
-      "",
-    ].join("\n")
-  );
-
-  fs.writeFileSync(
-    path.join(repo, "test/game.test.js"),
-    [
-      'import test from "node:test";',
-      'import assert from "node:assert/strict";',
-      'import { createGameState } from "../src/state.js";',
-      'import { defeatEnemy, takeHit } from "../src/engine.js";',
-      'import { renderHud } from "../src/hud.js";',
-      'import { getWaveEnemyCount } from "../src/waves.js";',
-      "",
-      'test("initial state and HUD render cleanly", () => {',
-      "  const s0 = createGameState();",
-      "  const s1 = defeatEnemy(s0, 15);",
-      '  assert.match(renderHud(s1), /Score: 15/);',
-      "  assert.equal(s1.enemiesDefeated, 1);",
-      "});",
-      "",
-      'test("taking hits never drops lives below zero and wave count scales", () => {',
-      "  const s0 = createGameState();",
-      "  const hurt = takeHit(s0, 10);",
-      "  assert.equal(hurt.lives, 0);",
-      "  assert.equal(getWaveEnemyCount(2), 7);",
-      "});",
-      "",
-    ].join("\n")
-  );
+  for (const [relPath, content] of Object.entries(DEMO_SOURCE_FILES)) {
+    fs.writeFileSync(path.join(repo, relPath), content);
+  }
 
   git(repo, ["init", "-b", "main"]);
   git(repo, ["config", "user.name", "Branch Keeper Setup"]);
