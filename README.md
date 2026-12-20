@@ -15,6 +15,12 @@ Teams now run multiple AI coding agents in parallel on separate branches (`agent
 
 ---
 
+## Before vs. After (Official 6h 01m Overnight Shift)
+
+![Before: 4 diverging branches -> After: integrated ready-for-morning](./docs/before-after-branches.svg)
+
+---
+
 ## Live Proof & Artifacts (Official 6h 01m Unattended Run)
 - **Live Target Game Repo:** [3112ik09/arcade-wave-defender](https://github.com/3112ik09/arcade-wave-defender) (2D Canvas Space Invaders built across `agent/ship`, `agent/visuals`, `agent/waves`)
 - **Live Overnight PR:** [arcade-wave-defender #1 (`ready-for-morning -> main`)](https://github.com/3112ik09/arcade-wave-defender/pull/1) (`+881 / -38` lines, `4 -> 40` tests, `7/7` features verified)
