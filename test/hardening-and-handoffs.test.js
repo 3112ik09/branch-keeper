@@ -6,7 +6,12 @@ import path from "node:path";
 import { git, getHeadSha } from "../src/git-worktree.js";
 import { upsertReadyPullRequest } from "../src/github-pr.js";
 import { syncBackMergedBranches, tagReleaseCandidate, writeAgentHandoffs } from "../src/handoffs.js";
-import { fetchSonarMeasures, waitForSonarAnalysis } from "../src/sonarqube.js";
+import {
+  fetchOpenSonarIssues,
+  fetchSonarMeasures,
+  repairSonarGateWithTirion,
+  waitForSonarAnalysis,
+} from "../src/sonarqube.js";
 
 const TOKEN = "test-token-123456";
 const json = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
@@ -175,4 +180,98 @@ test("tag, sync-back and handoffs keep quarantined branches untouched", () => {
   const quarantined = fs.readFileSync(path.join(repoDir, "handoffs", "agent-quarantined.md"), "utf8");
   assert.match(quarantined, /QUARANTINED/);
   assert.match(quarantined, /REPAIR_EXHAUSTED: Could not repair\. Options: Pick A \| Pick B/);
+});
+
+test("fetchOpenSonarIssues returns redacted open issues", async () => {
+  const secret = "super-secret-value-99";
+  const api = fakeFetch([
+    [
+      "issues/search",
+      () =>
+        json({
+          issues: [
+            {
+              key: "AX1",
+              rule: "javascript:S3776",
+              severity: "CRITICAL",
+              component: "proj:src/sim.js",
+              line: 42,
+              message: `Cognitive complexity too high near ${secret}`,
+            },
+          ],
+        }),
+    ],
+  ]);
+  const issues = await fetchOpenSonarIssues({
+    projectKey: "proj",
+    sonarToken: TOKEN,
+    knownSecrets: [secret],
+    fetchImpl: api.impl,
+  });
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].rule, "javascript:S3776");
+  assert.doesNotMatch(issues[0].message, new RegExp(secret));
+});
+
+test("repairSonarGateWithTirion feeds Sonar issues to Tirion and turns gate OK", async () => {
+  const prompts = [];
+  let pushed = 0;
+  const res = await repairSonarGateWithTirion({
+    projectKey: "proj",
+    sonarToken: TOKEN,
+    failedConditions: [{ metricKey: "new_bugs", actualValue: "1", errorThreshold: "0" }],
+    fetchIssues: async () => [
+      { key: "AX2", rule: "javascript:S1234", severity: "MAJOR", component: "src/sim.js", line: 10, message: "Unused var" },
+    ],
+    snapshotTests: () => ({ totalTestCount: 10 }),
+    checkTestsUntouched: () => ({ ok: true, violations: [] }),
+    captureBaseline: () => "",
+    assertNoEscape: () => {},
+    runTirion: async (prompt) => {
+      prompts.push(prompt);
+    },
+    verifyTests: () => ({ passed: true, output: "ok" }),
+    commitAndPush: () => {
+      pushed += 1;
+      return { ok: true, commitSha: "fixed-sha-1" };
+    },
+    revertWorkingTree: () => {},
+    waitForAnalysis: async ({ commitSha }) => ({ ok: commitSha === "fixed-sha-1", deferred: false, status: "OK" }),
+  });
+
+  assert.equal(res.repaired, true);
+  assert.equal(res.attempts, 1);
+  assert.equal(res.status, "OK");
+  assert.equal(pushed, 1);
+  assert.match(prompts[0], /javascript:S1234/);
+  assert.match(prompts[0], /new_bugs/);
+});
+
+test("repairSonarGateWithTirion rejects and reverts when Tirion weakens tests", async () => {
+  let reverts = 0;
+  let pushes = 0;
+  const res = await repairSonarGateWithTirion({
+    projectKey: "proj",
+    sonarToken: TOKEN,
+    maxAttempts: 2,
+    fetchIssues: async () => [],
+    snapshotTests: () => ({ totalTestCount: 10 }),
+    checkTestsUntouched: () => ({ ok: false, violations: ["Test count reduced"] }),
+    captureBaseline: () => "",
+    assertNoEscape: () => {},
+    runTirion: async () => {},
+    verifyTests: () => ({ passed: true, output: "ok" }),
+    commitAndPush: () => {
+      pushes += 1;
+      return { ok: true, commitSha: "never" };
+    },
+    revertWorkingTree: () => {
+      reverts += 1;
+    },
+    waitForAnalysis: async () => ({ ok: true, status: "OK" }),
+  });
+
+  assert.equal(res.repaired, false);
+  assert.equal(reverts, 2);
+  assert.equal(pushes, 0);
 });

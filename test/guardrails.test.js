@@ -4,12 +4,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { initDemoTargetRepo } from "../src/demo-target.js";
-import { git, prepareWorktree, preflightCheckBranch } from "../src/git-worktree.js";
+import { git, healLockfileConflict, prepareWorktree, preflightCheckBranch } from "../src/git-worktree.js";
 import {
   assertNoSandboxEscape,
   buildDecisionCard,
   captureRepoStatus,
+  checkTestIntegrity,
+  detectInterfaceDrift,
   loadContracts,
+  snapshotExports,
   snapshotTestFiles,
   stripSensitiveWorkerEnv,
   verifyExistingTestsUntouched,
@@ -162,4 +165,92 @@ test("buildDecisionCard builds cards for OPPOSITE_PRODUCT_INTENT and BRANCH_SELF
   });
   assert.deepEqual(broken.suggestedOptions, ["custom"]);
   assert.throws(() => buildDecisionCard({ cycle: 1, branch: "b", classification: "NOPE" }));
+
+  const cheat = buildDecisionCard({
+    cycle: 3,
+    branch: "agent/waves",
+    reason: "skipped test detected",
+    classification: "TEST_INTEGRITY_VIOLATION",
+  });
+  assert.equal(cheat.classification, "TEST_INTEGRITY_VIOLATION");
+  assert.ok(cheat.suggestedOptions.length >= 2);
+});
+
+test("checkTestIntegrity passes real tests and flags skipped or assertionless tests", () => {
+  const dir = makeTempDir("bk-integrity-");
+  write(dir, "test/base.test.js", `test("ok", () => { assert.equal(1, 1); });\n`);
+  const snap = snapshotTestFiles(dir);
+
+  // Clean new test with real assertion passes
+  write(dir, "test/clean.test.js", `test("new", () => { assert.ok(true); });\n`);
+  assert.equal(checkTestIntegrity(dir, snap).ok, true);
+
+  // Skipped test is caught
+  write(dir, "test/skipped.test.js", `test.skip("bypassed", () => { assert.ok(true); });\n`);
+  const skipRes = checkTestIntegrity(dir, snap);
+  assert.equal(skipRes.ok, false);
+  assert.match(skipRes.violations.join(" "), /Skipped or focused test/);
+
+  // Assertionless new test is caught
+  fs.rmSync(path.join(dir, "test/skipped.test.js"));
+  write(dir, "test/empty.test.js", `test("vacuous", () => { const x = 1 + 1; });\n`);
+  const emptyRes = checkTestIntegrity(dir, snap);
+  assert.equal(emptyRes.ok, false);
+  assert.match(emptyRes.violations.join(" "), /Assertionless test file/);
+});
+
+test("detectInterfaceDrift flags removed exports still imported by another file", () => {
+  const dir = makeTempDir("bk-drift-");
+  write(dir, "src/sim.js", `export function stepGame() { return 1; }\nexport const SCORE = 10;\n`);
+  write(dir, "src/waves.js", `import { stepGame, SCORE } from "./sim.js";\nexport const x = stepGame() + SCORE;\n`);
+  const before = snapshotExports(dir);
+
+  assert.equal(detectInterfaceDrift(dir, before).ok, true);
+
+  // Branch renames stepGame -> advanceGame without updating src/waves.js
+  write(dir, "src/sim.js", `export function advanceGame() { return 1; }\nexport const SCORE = 10;\n`);
+  const drift = detectInterfaceDrift(dir, before);
+  assert.equal(drift.ok, false);
+  assert.equal(drift.drifts.length, 1);
+  assert.equal(drift.drifts[0].symbol, "stepGame");
+  assert.deepEqual(drift.drifts[0].callers, ["src/waves.js"]);
+});
+
+test("healLockfileConflict resolves lockfile-only merge conflicts deterministically", () => {
+  const repo = makeTempDir("bk-lockfile-");
+  git(repo, ["init", "-b", "main"]);
+  git(repo, ["config", "user.name", "Test"]);
+  git(repo, ["config", "user.email", "test@local"]);
+  write(repo, "package-lock.json", `{"version":"1.0.0"}\n`);
+  git(repo, ["add", "."]);
+  git(repo, ["commit", "-m", "base"]);
+
+  git(repo, ["checkout", "-b", "agent/a"]);
+  write(repo, "package-lock.json", `{"version":"1.1.0"}\n`);
+  git(repo, ["add", "."]);
+  git(repo, ["commit", "-m", "a"]);
+
+  git(repo, ["checkout", "main"]);
+  write(repo, "package-lock.json", `{"version":"1.2.0"}\n`);
+  git(repo, ["add", "."]);
+  git(repo, ["commit", "-m", "main"]);
+
+  try {
+    git(repo, ["merge", "--no-edit", "agent/a"]);
+  } catch {
+    // Expected lockfile conflict
+  }
+
+  let regenerated = false;
+  const res = healLockfileConflict(repo, ["package-lock.json"], {
+    regenerate: (cwd) => {
+      regenerated = true;
+      write(cwd, "package-lock.json", `{"version":"1.2.0","regenerated":true}\n`);
+      return { passed: true, output: "ok" };
+    },
+  });
+  assert.equal(regenerated, true);
+  assert.equal(res.healed, true);
+  assert.equal(res.resolvedMerge, true);
+  assert.deepEqual(res.remainingConflicts, []);
 });

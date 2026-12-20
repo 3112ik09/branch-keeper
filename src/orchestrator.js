@@ -11,6 +11,7 @@ import {
   ensureRealDir,
   getHeadSha,
   git,
+  healLockfileConflict,
   inspectBranchDelta,
   listMatchingBranches,
   preflightCheckBranch,
@@ -26,7 +27,10 @@ import {
   assertNoSandboxEscape,
   buildDecisionCard,
   captureRepoStatus,
+  checkTestIntegrity,
+  detectInterfaceDrift,
   loadContracts,
+  snapshotExports,
   snapshotTestFiles,
   verifyExistingTestsUntouched,
   verifyFeatureManifests,
@@ -39,7 +43,12 @@ import { writeMorningReport } from "./reporter.js";
 import { redactSecrets } from "./security/redact.js";
 import { upsertReadyPullRequest } from "./github-pr.js";
 import { syncBackMergedBranches, tagReleaseCandidate, writeAgentHandoffs } from "./handoffs.js";
-import { checkSonarQualityGate, fetchSonarMeasures, waitForSonarAnalysis } from "./sonarqube.js";
+import {
+  checkSonarQualityGate,
+  fetchSonarMeasures,
+  repairSonarGateWithTirion,
+  waitForSonarAnalysis,
+} from "./sonarqube.js";
 import {
   runTirionPrompt,
   runTirionSecretScan,
@@ -63,6 +72,101 @@ function detectiveClassification(diagnosis) {
   const explicit = /CLASSIFICATION:\s*([A-Z_]+)/i.exec(diagnosis);
   if (explicit) return explicit[1].toUpperCase();
   return /OPPOSITE_PRODUCT_INTENT/i.test(diagnosis) ? "OPPOSITE_PRODUCT_INTENT" : "";
+}
+
+async function handleRedSonarGate({
+  config,
+  state,
+  cycle,
+  repoDir,
+  integrationDir,
+  childEnv,
+  testCommand,
+  failedConditions,
+  reserveTirionCall,
+  logger,
+}) {
+  const repairRes = await repairSonarGateWithTirion({
+    projectKey: config.sonarProjectKey,
+    sonarToken: config.secrets.sonarToken,
+    failedConditions,
+    maxAttempts: Math.min(2, config.maxFixAttempts),
+    testCommand,
+    knownSecrets: config.knownSecrets,
+    reserveCall: () => reserveTirionCall("Tirion-SonarFixer"),
+    snapshotTests: () => snapshotTestFiles(integrationDir),
+    checkTestsUntouched: (snap) => verifyExistingTestsUntouched(integrationDir, snap),
+    captureBaseline: () => captureRepoStatus(repoDir),
+    assertNoEscape: (baseline) => assertNoSandboxEscape(repoDir, baseline),
+    runTirion: (prompt) =>
+      runTirionPrompt({
+        tirionBin: config.tirionBin,
+        cwd: integrationDir,
+        prompt,
+        provider: "google",
+        baseModel: config.geminiModel,
+        fallbackModels: config.models?.fallbacks,
+        mode: "build",
+        timeoutSeconds: config.workerTimeoutSeconds,
+        pane: "omega",
+        agentName: "Tirion-SonarFixer",
+        logger,
+        childEnv,
+        knownSecrets: config.knownSecrets,
+      }),
+    verifyTests: () => verifyIntegration(integrationDir, config.commands),
+    revertWorkingTree: () => {
+      git(integrationDir, ["reset", "--hard", "HEAD"]);
+      git(integrationDir, ["clean", "-fd"]);
+    },
+    commitAndPush: (attempt) => {
+      const dirty = git(integrationDir, ["status", "--porcelain"]);
+      if (!dirty) return { ok: false, commitSha: getHeadSha(integrationDir) };
+      git(integrationDir, ["add", "."]);
+      git(integrationDir, ["commit", "-m", `fix(sonar): resolve SonarQube quality gate issues (attempt ${attempt})`]);
+      const commitSha = getHeadSha(integrationDir);
+      if (config.pushRemote && config.secrets.githubToken) {
+        const pushed = pushBranchSafely({
+          repoDir,
+          branchName: config.integrationBranch,
+          githubToken: config.secrets.githubToken,
+          knownSecrets: config.knownSecrets,
+        });
+        if (!pushed.ok) return { ok: false, commitSha };
+      }
+      return { ok: true, commitSha };
+    },
+    logger,
+  });
+
+  if (repairRes.repaired) {
+    state.cycles[cycle].sonarGate = repairRes.status;
+    state.lastSonarStatus = repairRes.status;
+    state.fixes.push({
+      cycle,
+      branch: config.integrationBranch,
+      kind: "SONAR_GATE_ERROR",
+      diagnosis: `Resolved ${repairRes.issuesFixed} SonarQube issue(s) to restore Quality Gate (${repairRes.status})`,
+      attempts: repairRes.attempts,
+    });
+    logger.info(`SonarQube gate repaired by Tirion in ${repairRes.attempts} attempt(s) -> ${repairRes.status}`, {
+      agent: "Omega-Verifier",
+      step: "SONAR_GATE_REPAIRED",
+    });
+    return false;
+  }
+
+  if (config.sonar?.rollbackOnRedGate) {
+    rollbackIntegrationTo(integrationDir, state.cycles[cycle].startSha);
+    state.cycles[cycle].mergedBranches = [];
+    state.cycles[cycle].sonarGate = "SONAR_GATE_ROLLBACK";
+    logger.info("Red SonarQube gate persisted after Tirion repair: integration rolled back to cycle start.", {
+      agent: "Omega-Verifier",
+      step: "SONAR_GATE_ROLLBACK",
+    });
+    return true;
+  }
+  return false;
 }
 
 /** Records a quarantined branch: Decision Card in escalations + quarantinedBranches + cycle exclusion. */
@@ -576,6 +680,8 @@ export async function runNightShift({
         }
 
         const goodSha = getHeadSha(integrationDir);
+        const preMergeTestSnap = snapshotTestFiles(integrationDir);
+        const preMergeExports = snapshotExports(integrationDir);
         const contractsBlock = contractsPromptBlock(
           loadContracts(integrationDir, config.contractsFile) ||
             loadContracts(repoDir, config.contractsFile)
@@ -586,12 +692,53 @@ export async function runNightShift({
         });
 
         const mergeRes = tryMergeBranch(integrationDir, branchName);
+        if (mergeRes.hasGitConflict && mergeRes.conflictedFiles.length > 0) {
+          const lockRes = healLockfileConflict(integrationDir, mergeRes.conflictedFiles);
+          if (lockRes.healed) {
+            logger.info(
+              `Lockfile auto-healed (${lockRes.resolvedMerge ? "merge completed cleanly" : `remaining: ${lockRes.remainingConflicts.join(", ")}`}).`,
+              { agent: "Omega-Integrator", step: "LOCKFILE_HEALED" }
+            );
+            mergeRes.conflictedFiles = lockRes.remainingConflicts;
+            if (lockRes.resolvedMerge) {
+              mergeRes.mergedCleanly = true;
+              mergeRes.hasGitConflict = false;
+            }
+          }
+        }
         fs.rmSync(path.join(integrationDir, "OMEGA-MEMORY.md"), { force: true });
         let testRes = mergeRes.mergedCleanly
           ? verifyIntegration(integrationDir, config.commands)
           : { passed: false, output: mergeRes.output };
+        const driftRes = mergeRes.mergedCleanly
+          ? detectInterfaceDrift(integrationDir, preMergeExports)
+          : { ok: true, drifts: [], summary: "" };
+        if (!driftRes.ok) {
+          testRes = {
+            passed: false,
+            output: `INTERFACE_DRIFT: ${driftRes.summary}\n${testRes.output || ""}`.trim(),
+          };
+        }
 
         if (mergeRes.mergedCleanly && testRes.passed) {
+          const integrity = checkTestIntegrity(integrationDir, preMergeTestSnap);
+          if (!integrity.ok) {
+            rollbackIntegrationTo(integrationDir, goodSha);
+            const reason = integrity.violations.join("; ");
+            logger.info(`TEST_INTEGRITY_VIOLATION on ${branchName}: quarantined (${reason}).`, {
+              agent: "Omega-Verifier",
+              step: "TEST_INTEGRITY_VIOLATION",
+            });
+            recordQuarantine(state, {
+              cycle,
+              branch: branchName,
+              classification: "TEST_INTEGRITY_VIOLATION",
+              reason,
+              summary: `${branchName} added skipped or assertionless tests — quarantined for human review.`,
+            });
+            checkpoints.markStepDone(state, cycle, mergeStepKey, { outcome: "QUARANTINED" });
+            continue;
+          }
           logger.info(`Branch ${branchName} merged cleanly and all unit tests passed!`, {
             agent: "Omega-Integrator",
             step: "MERGE_CLEAN_PASS",
@@ -601,8 +748,10 @@ export async function runNightShift({
           continue;
         }
 
-        // A break happened! Either a Git conflict OR a silent semantic break!
-        const failureKind = mergeRes.hasGitConflict ? "GIT_CONFLICT" : "SILENT_SEMANTIC_BREAK";
+        // A break happened! Git conflict, interface drift, or silent semantic break.
+        let failureKind = "SILENT_SEMANTIC_BREAK";
+        if (mergeRes.hasGitConflict) failureKind = "GIT_CONFLICT";
+        else if (!driftRes.ok) failureKind = "INTERFACE_DRIFT";
         logger.info(
           `Caught ${failureKind} while integrating ${branchName}! Invoking Omega Detective + Tirion...`,
           { agent: "Omega-Detective", step: failureKind }
@@ -711,14 +860,16 @@ export async function runNightShift({
           }
 
           const testGuard = verifyExistingTestsUntouched(integrationDir, testSnapshot);
-          if (!testGuard.ok) {
-            logger.info(`SAFETY BLOCK: ${testGuard.violations.join("; ")}. Rejecting fix!`, {
+          const integrityGuard = checkTestIntegrity(integrationDir, testSnapshot);
+          if (!testGuard.ok || !integrityGuard.ok) {
+            const allViolations = [...testGuard.violations, ...integrityGuard.violations];
+            logger.info(`SAFETY BLOCK: ${allViolations.join("; ")}. Rejecting fix!`, {
               agent: "Omega-Verifier",
               step: "TEST_WEAKENING_BLOCKED",
             });
           }
 
-          if (escaped || !testGuard.ok) {
+          if (escaped || !testGuard.ok || !integrityGuard.ok) {
             restoreFailingMerge();
             if (escaped) {
               stopReason = "SANDBOX_ESCAPE: worker mutated the main repo";
@@ -855,14 +1006,18 @@ export async function runNightShift({
           agent: "Omega-Verifier",
           step: `CYCLE_${cycle}_SONAR_WAIT`,
         });
-        if (!res.ok && !res.deferred && config.sonar?.rollbackOnRedGate) {
-          rollbackIntegrationTo(integrationDir, state.cycles[cycle].startSha);
-          state.cycles[cycle].mergedBranches = [];
-          state.cycles[cycle].sonarGate = "SONAR_GATE_ROLLBACK";
-          sonarRolledBack = true;
-          logger.info("Red SonarQube gate: integration rolled back to the cycle start.", {
-            agent: "Omega-Verifier",
-            step: "SONAR_GATE_ROLLBACK",
+        if (!res.ok && !res.deferred) {
+          sonarRolledBack = await handleRedSonarGate({
+            config,
+            state,
+            cycle,
+            repoDir,
+            integrationDir,
+            childEnv,
+            testCommand,
+            failedConditions: res.failedConditions,
+            reserveTirionCall,
+            logger,
           });
         }
       }

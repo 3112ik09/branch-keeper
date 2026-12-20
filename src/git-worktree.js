@@ -157,6 +157,53 @@ export function tryMergeBranch(integrationDir, branchName) {
   };
 }
 
+const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json"]);
+
+/**
+ * Resolves `package-lock.json` merge conflicts deterministically so an LLM never hand-edits
+ * lockfile JSON. If only lockfiles conflicted, regenerates and commits the merge cleanly.
+ */
+export function healLockfileConflict(
+  integrationDir,
+  conflictedFiles = [],
+  { regenerate } = {}
+) {
+  const lockConflicts = conflictedFiles.filter((f) => LOCKFILES.has(path.basename(f)));
+  if (lockConflicts.length === 0) {
+    return { healed: false, resolvedMerge: false, remainingConflicts: conflictedFiles };
+  }
+
+  for (const lf of lockConflicts) {
+    spawnSync(GIT_BIN, ["checkout", "--ours", "--", lf], { cwd: integrationDir, encoding: "utf8" });
+    spawnSync(GIT_BIN, ["add", "--", lf], { cwd: integrationDir, encoding: "utf8" });
+  }
+
+  const remaining = conflictedFiles.filter((f) => !LOCKFILES.has(path.basename(f)));
+  if (remaining.length > 0) {
+    return { healed: true, resolvedMerge: false, remainingConflicts: remaining };
+  }
+
+  const regenRes = regenerate
+    ? regenerate(integrationDir)
+    : runConfiguredCommand(integrationDir, "npm install --package-lock-only --ignore-scripts", 60000);
+  if (!regenRes.passed) {
+    return { healed: false, resolvedMerge: false, remainingConflicts: lockConflicts, output: regenRes.output };
+  }
+
+  for (const lf of lockConflicts) {
+    spawnSync(GIT_BIN, ["add", "--", lf], { cwd: integrationDir, encoding: "utf8" });
+  }
+  const commitRes = spawnSync(GIT_BIN, ["commit", "--no-edit"], {
+    cwd: integrationDir,
+    encoding: "utf8",
+  });
+  return {
+    healed: commitRes.status === 0,
+    resolvedMerge: commitRes.status === 0,
+    remainingConflicts: commitRes.status === 0 ? [] : lockConflicts,
+  };
+}
+
 /**
  * Restores `integrationDir` back to `goodSha` if a branch repair fails or must be excluded.
  */

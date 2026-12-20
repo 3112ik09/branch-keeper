@@ -15,6 +15,7 @@ export const DECISION_CLASSIFICATIONS = [
   "BRANCH_SELF_BROKEN",
   "OPPOSITE_PRODUCT_INTENT",
   "REPAIR_EXHAUSTED",
+  "TEST_INTEGRITY_VIOLATION",
 ];
 
 const DEFAULT_OPTIONS = {
@@ -30,6 +31,10 @@ const DEFAULT_OPTIONS = {
   REPAIR_EXHAUSTED: [
     "Review the last failing output and hand-fix the integration manually.",
     "Re-run the shift with a higher fix-attempt budget.",
+    "Drop the branch from tonight's integration.",
+  ],
+  TEST_INTEGRITY_VIOLATION: [
+    "Inspect the flagged test file(s) and replace skipped or assertionless tests with real assertions.",
     "Drop the branch from tonight's integration.",
   ],
 };
@@ -181,9 +186,20 @@ function countTests(content) {
   return matches ? matches.length : 0;
 }
 
+function countAssertions(content) {
+  const matches = content.match(/\bassert\s*\.\s*[a-zA-Z_$]+|\bassert\s*\(|\bexpect\s*\(/g);
+  return matches ? matches.length : 0;
+}
+
+const SKIP_OR_ONLY_PATTERNS = [
+  { label: "test.skip/only/todo", regex: /\b(?:test|it|describe)\s*\.\s*(?:skip|only|todo)\s*\(/ },
+  { label: "xit/xtest/xdescribe", regex: /\b(?:xit|xtest|xdescribe)\s*\(/ },
+  { label: "skip/only/todo option", regex: /\{\s*(?:skip|only|todo)\s*:\s*true\b/ },
+];
+
 /**
  * Snapshots every `*.test.js` / `*.test.mjs` under `test/`:
- * `{ files: { "test/a.test.js": { count, contentHash } }, totalTestCount }`.
+ * `{ files: { "test/a.test.js": { count, assertions, contentHash } }, totalTestCount }`.
  */
 export function snapshotTestFiles(cwd) {
   const files = {};
@@ -194,11 +210,47 @@ export function snapshotTestFiles(cwd) {
     const rel = path.relative(cwd, file).split(path.sep).join("/");
     files[rel] = {
       count,
+      assertions: countAssertions(content),
       contentHash: crypto.createHash("sha256").update(content).digest("hex"),
     };
     totalTestCount += count;
   }
   return { files, totalTestCount };
+}
+
+/**
+ * Checks newly added or modified test files for reward-hacking signals:
+ * skipped/focused tests (.skip/.only/xit/todo) or tests added without assertions.
+ */
+export function checkTestIntegrity(cwd, preMergeSnapshot = { files: {} }) {
+  const beforeFiles = preMergeSnapshot?.files ?? {};
+  const violations = [];
+
+  for (const file of listFiles(path.join(cwd, "test"), isTestFile)) {
+    const rel = path.relative(cwd, file).split(path.sep).join("/");
+    const content = fs.readFileSync(file, "utf8");
+    const contentHash = crypto.createHash("sha256").update(content).digest("hex");
+    const before = beforeFiles[rel];
+    if (before && before.contentHash === contentHash) continue;
+
+    for (const pat of SKIP_OR_ONLY_PATTERNS) {
+      if (pat.regex.test(content)) {
+        violations.push(`Skipped or focused test (${pat.label}) detected in ${rel}`);
+      }
+    }
+
+    const nowCount = countTests(content);
+    const nowAssertions = countAssertions(content);
+    if (nowCount > 0 && nowAssertions === 0) {
+      violations.push(`Assertionless test file (${nowCount} test(s), 0 assertions) in ${rel}`);
+    } else if (before && nowCount > before.count && nowAssertions <= (before.assertions ?? 0)) {
+      violations.push(
+        `New test(s) added in ${rel} without increasing assertion count (${before.assertions ?? 0} -> ${nowAssertions})`
+      );
+    }
+  }
+
+  return { ok: violations.length === 0, violations };
 }
 
 /**
@@ -224,6 +276,85 @@ export function verifyExistingTestsUntouched(cwd, snapshot) {
     );
   }
   return { ok: violations.length === 0, violations };
+}
+
+// ---------------------------------------------------------------------------
+// Exported-symbol drift (INTERFACE_DRIFT)
+// ---------------------------------------------------------------------------
+
+function isJsSourceFile(name) {
+  return name.endsWith(".js") || name.endsWith(".mjs");
+}
+
+function extractExportedNames(content) {
+  const names = new Set();
+  for (const m of content.matchAll(/\bexport\s+(?:async\s+)?(?:function|class|const|let|var)\s+([a-zA-Z_$][\w$]*)/g)) {
+    names.add(m[1]);
+  }
+  for (const m of content.matchAll(/\bexport\s*\{([^}]+)\}/g)) {
+    for (const part of m[1].split(",")) {
+      const alias = part.trim().split(/\s+as\s+/i).pop()?.trim();
+      if (alias && /^[a-zA-Z_$][\w$]*$/.test(alias)) names.add(alias);
+    }
+  }
+  return names;
+}
+
+/** Snapshots exported symbol names for every JS module under `src/`. */
+export function snapshotExports(cwd) {
+  const map = {};
+  for (const file of listFiles(path.join(cwd, "src"), isJsSourceFile)) {
+    const rel = path.relative(cwd, file).split(path.sep).join("/");
+    map[rel] = [...extractExportedNames(fs.readFileSync(file, "utf8"))];
+  }
+  return map;
+}
+
+function findStaleCallers(cwd, targetRel, removedSymbol) {
+  const baseName = path.basename(targetRel);
+  const callers = [];
+  const dirs = [path.join(cwd, "src"), path.join(cwd, "test")];
+  const importRegex = new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*["'][^"']*${baseName.replace(".", "\\.")}["']`, "g");
+  const symWord = new RegExp(`\\b${removedSymbol}\\b`);
+
+  for (const dir of dirs) {
+    for (const file of listFiles(dir, isJsSourceFile)) {
+      const rel = path.relative(cwd, file).split(path.sep).join("/");
+      if (rel === targetRel) continue;
+      const content = fs.readFileSync(file, "utf8");
+      for (const m of content.matchAll(importRegex)) {
+        if (symWord.test(m[1])) {
+          callers.push(rel);
+          break;
+        }
+      }
+    }
+  }
+  return callers;
+}
+
+/**
+ * Detects removed or renamed exports in `src/` that other files still import (INTERFACE_DRIFT).
+ */
+export function detectInterfaceDrift(cwd, beforeExports = {}) {
+  const current = snapshotExports(cwd);
+  const drifts = [];
+
+  for (const [rel, beforeList] of Object.entries(beforeExports)) {
+    const nowSet = new Set(current[rel] ?? []);
+    for (const sym of beforeList) {
+      if (nowSet.has(sym)) continue;
+      const callers = findStaleCallers(cwd, rel, sym);
+      if (callers.length > 0) {
+        drifts.push({ file: rel, symbol: sym, callers });
+      }
+    }
+  }
+
+  const summary = drifts
+    .map((d) => `${d.file} removed export "${d.symbol}" still imported by ${d.callers.join(", ")}`)
+    .join("; ");
+  return { ok: drifts.length === 0, drifts, summary };
 }
 
 // ---------------------------------------------------------------------------

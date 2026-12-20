@@ -128,22 +128,22 @@ export async function waitForSonarAnalysis({
 }
 
 /**
- * Fetches up to `limit` open safe SonarQube issues (Code Smells / minor Bugs) for overnight cleanup.
+ * Fetches up to `limit` open SonarQube issues for overnight cleanup or red-gate repair.
  */
 export async function fetchOpenSonarIssues({
   projectKey,
   sonarToken,
-  limit = 3,
+  limit = 5,
   knownSecrets = [],
+  fetchImpl = fetch,
 }) {
   if (!sonarToken || !projectKey) return [];
 
-  const basic = Buffer.from(`${sonarToken}:`).toString("base64");
   try {
-    const url =
-      `https://sonarcloud.io/api/issues/search?componentKeys=${encodeURIComponent(projectKey)}` +
+    const path =
+      `/issues/search?componentKeys=${encodeURIComponent(projectKey)}` +
       `&resolved=false&ps=${limit}`;
-    const res = await fetch(url, { headers: { Authorization: `Basic ${basic}` } });
+    const res = await sonarGet(path, sonarToken, fetchImpl);
     if (!res.ok) return [];
     const data = await res.json();
     return (data.issues || []).map((issue) => ({
@@ -157,4 +157,120 @@ export async function fetchOpenSonarIssues({
   } catch {
     return [];
   }
+}
+
+/** Formats failed quality gate conditions and open issues into a concise repair prompt. */
+export function formatSonarIssuesForPrompt(issues = [], failedConditions = []) {
+  const lines = [];
+  if (failedConditions.length > 0) {
+    lines.push("Failed Quality Gate conditions:");
+    for (const c of failedConditions) {
+      lines.push(`- ${c.metricKey}: actual=${c.actualValue} (threshold=${c.errorThreshold})`);
+    }
+  }
+  if (issues.length > 0) {
+    lines.push("Open SonarQube issues to fix:");
+    for (const issue of issues) {
+      const loc = issue.line ? `${issue.component}:${issue.line}` : issue.component;
+      lines.push(`- [${issue.rule} | ${issue.severity}] ${loc} — ${issue.message}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function buildSonarRepairPrompt({ projectKey, issues, failedConditions, testCommand }) {
+  const details = formatSonarIssuesForPrompt(issues, failedConditions) || "Quality Gate status: ERROR";
+  return (
+    `SonarQube Cloud Quality Gate failed for project "${projectKey}".\n` +
+    `${details}\n\n` +
+    `RULES:\n` +
+    `1. Fix every listed SonarQube issue at its root cause with the smallest clean change.\n` +
+    `2. Do NOT add NOSONAR or suppression comments.\n` +
+    `3. Do NOT delete or weaken any test in test/.\n` +
+    `4. Ensure \`${testCommand || "npm test"}\` passes.`
+  );
+}
+
+/**
+ * Bounded SonarQube -> Tirion repair loop: fetches open Sonar issues, asks Tirion to fix them,
+ * enforces test/sandbox guards, commits & pushes, and waits for SonarQube to turn OK.
+ */
+export async function repairSonarGateWithTirion({
+  projectKey,
+  sonarToken,
+  failedConditions = [],
+  maxAttempts = 2,
+  testCommand = "npm test",
+  knownSecrets = [],
+  reserveCall = () => true,
+  fetchIssues = fetchOpenSonarIssues,
+  snapshotTests,
+  checkTestsUntouched,
+  captureBaseline,
+  assertNoEscape,
+  runTirion,
+  verifyTests,
+  commitAndPush,
+  revertWorkingTree,
+  waitForAnalysis = waitForSonarAnalysis,
+  logger,
+}) {
+  let lastStatus = "ERROR";
+  let usedAttempts = 0;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (!reserveCall()) break;
+    usedAttempts = attempt;
+
+    const issues = await fetchIssues({ projectKey, sonarToken, limit: 8, knownSecrets });
+    logger?.info?.(
+      `SonarQube gate ERROR — Tirion Sonar-Fixer attempt ${attempt}/${maxAttempts} (${issues.length} open issue(s))...`,
+      { agent: "Tirion-SonarFixer", step: `SONAR_FIX_ATTEMPT_${attempt}` }
+    );
+
+    const testSnap = snapshotTests();
+    const baseline = captureBaseline();
+    await runTirion(buildSonarRepairPrompt({ projectKey, issues, failedConditions, testCommand }));
+
+    try {
+      assertNoEscape(baseline);
+    } catch (err) {
+      revertWorkingTree();
+      logger?.info?.(`SAFETY BLOCK during Sonar fix: ${redactSecrets(err.message, knownSecrets)}`, {
+        agent: "Omega-Verifier",
+        step: "SANDBOX_ESCAPE",
+      });
+      return { repaired: false, attempts: usedAttempts, status: "SANDBOX_ESCAPE", issuesFixed: 0 };
+    }
+
+    const guard = checkTestsUntouched(testSnap);
+    const testRes = guard.ok ? verifyTests() : { passed: false, output: guard.violations.join("; ") };
+    if (!guard.ok || !testRes.passed) {
+      revertWorkingTree();
+      logger?.info?.(
+        `Sonar fix attempt ${attempt} rejected (${guard.ok ? "tests failed" : "test guard violated"}).`,
+        { agent: "Omega-Verifier", step: `SONAR_FIX_REJECTED_${attempt}` }
+      );
+      continue;
+    }
+
+    const pushRes = commitAndPush(attempt);
+    if (!pushRes.ok) {
+      lastStatus = "PUSH_FAILED";
+      continue;
+    }
+
+    const analysis = await waitForAnalysis({
+      projectKey,
+      sonarToken,
+      commitSha: pushRes.commitSha,
+      knownSecrets,
+    });
+    lastStatus = analysis.status;
+    if (analysis.ok) {
+      return { repaired: true, attempts: usedAttempts, status: analysis.status, issuesFixed: issues.length };
+    }
+  }
+
+  return { repaired: false, attempts: usedAttempts, status: lastStatus, issuesFixed: 0 };
 }

@@ -74,7 +74,8 @@ npm run drill
 ## Architecture
 
 - **Orchestration (`@future-agi/omega-core`, `omega-sdk`, `omega-memory`):** `ScoutAgent` (overlap-ranked merge order), `DetectiveAgent` (classifies `GIT_CONFLICT` / `SEMANTIC_BREAK` / `OPPOSITE_PRODUCT_INTENT` against `CONTRACTS.md`), `VerifierAgent`, and persistent cross-cycle `OMEGA-MEMORY.md` lessons.
-- **Coding & Repair (`Tirion`):** Isolated `git worktree` builders + bounded 3-attempt Fixer with immutable existing-test guards (`snapshotTestFiles`), `sandbox_escape` verification, secret-stripped worker environments, and `tirion secrets scan`.
+- **Coding & Repair (`Tirion`):** Isolated `git worktree` builders + bounded Fixer for merge conflicts, `INTERFACE_DRIFT` (removed/renamed exports), and red SonarQube gates (`repairSonarGateWithTirion`), plus deterministic `package-lock.json` conflict healing (`healLockfileConflict`), immutable existing-test + `TEST_INTEGRITY_VIOLATION` guards (blocking `.skip`/`.only`/assertionless tests → Quarantine), `sandbox_escape` verification, secret-stripped worker environments, and `tirion secrets scan`.
+- **Research-Backed Sync-Back:** Per-agent `handoffs/<agent>.md` implements the oracle-message coordination pattern validated in *Passes Alone, Fails Together* ([arXiv:2609.25396](https://arxiv.org/abs/2609.25396), 98%/82% reduction in cross-agent interface interference on constructed pairs).
 - **Crash Safety:** Atomic temp-file+rename checkpoints (`src/checkpoint.js`), idempotent `Branch-Keeper-Step` Git commit trailers (`src/git-worktree.js`), and wall-clock `maxHours` anchored to `startedAt`.
 - **Morning Handover:** Per-cycle SonarQube Cloud gatekeeper with 3 AM outage fallback (`SONAR_UNAVAILABLE_DEFERRED`), single GitHub PR upsert (`src/github-pr.js`), release-candidate tags (`v0.<N>.0-rc.1`), quarantine-safe sync-back rebasing, per-agent `handoffs/<agent>.md`, animated before/after branch playtests, and `SHA256SUMS.txt`.
 
