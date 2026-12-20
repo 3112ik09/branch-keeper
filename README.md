@@ -24,8 +24,8 @@ Teams now run multiple AI coding agents in parallel on separate branches (`agent
 ## Live Proof & Artifacts (Official 6h 01m Unattended Run)
 - **Live Target Game Repo:** [3112ik09/arcade-wave-defender](https://github.com/3112ik09/arcade-wave-defender) (2D Canvas Space Invaders built across `agent/ship`, `agent/visuals`, `agent/waves`)
 - **Live Overnight PR:** [arcade-wave-defender #1 (`ready-for-morning -> main`)](https://github.com/3112ik09/arcade-wave-defender/pull/1) (`+881 / -38` lines, `4 -> 40` tests, `7/7` features verified)
-- **Official Morning Report:** [Markdown](./runs/official-6hr-shift-MORNING-REPORT.md) · [Interactive HTML](./docs/index.html) · [JSON Metrics](./runs/official-6hr-shift-metrics.json)
-- **Before vs. After Branch Visuals:** [Interactive Animated HTML Report](./docs/index.html) *(or regenerate the 1080p MP4 comparison via `./scripts/render-gameplay-videos.sh`)*
+- **Official Morning Report:** [Live Interactive Dashboard](https://3112ik09.github.io/branch-keeper/) · [Markdown](./runs/official-6hr-shift-MORNING-REPORT.md) · [JSON Metrics](./runs/official-6hr-shift-metrics.json)
+- **Before vs. After Branch Visuals:** [Live Animated Comparison](https://3112ik09.github.io/branch-keeper/) · [4-to-1 Visual](./docs/before-after-branches.svg) *(or regenerate the 1080p MP4 comparison via `./scripts/render-gameplay-videos.sh`)*
 - **Full Evidence & Honest Disclosure:** [docs/EVIDENCE.md](./docs/EVIDENCE.md) · [SHA-256 Checksums](./runs/official-6hr-shift-SHA256SUMS.txt)
 - **Tirion Build Provenance Logs:** [evidence/tirion-crew/](./evidence/tirion-crew/)
 
