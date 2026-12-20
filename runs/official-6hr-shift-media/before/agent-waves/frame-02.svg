@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <rect width="100%" height="100%" fill="#0b1020"/>
+  <text x="20" y="28" fill="#e2e8f0" font-family="monospace" font-size="16">WAVE 1 | SCORE 30 | LIVES 3 | MODEL classic</text>
+  <text x="780" y="28" text-anchor="end" fill="#22d3ee" font-family="monospace" font-size="14">agent/waves</text>
+  <polygon points="317.3833333333324,94 297.3833333333324,74 309.3833333333324,66 317.3833333333324,74 325.3833333333324,66 337.3833333333324,74" fill="#fb923c" stroke="#fef08a" stroke-width="1.5"/><rect x="335.9" y="68.0" width="32" height="22" rx="4" fill="#f43f5e"/><polygon points="507.3833333333324,94 487.3833333333324,74 499.3833333333324,66 507.3833333333324,74 515.3833333333324,66 527.3833333333324,74" fill="#fb923c" stroke="#fef08a" stroke-width="1.5"/><rect x="525.9" y="68.0" width="32" height="22" rx="4" fill="#f43f5e"/><polygon points="697.3833333333324,94 677.3833333333324,74 689.3833333333324,66 697.3833333333324,74 705.3833333333324,66 717.3833333333324,74" fill="#fb923c" stroke="#fef08a" stroke-width="1.5"/><rect x="715.9" y="68.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="525.9" y="123.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="620.9" y="123.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="715.9" y="123.0" width="32" height="22" rx="4" fill="#f43f5e"/>
+  <rect x="273.0" y="8.0" width="4" height="14" rx="2" fill="#fde047"/><rect x="363.0" y="146.0" width="4" height="14" rx="2" fill="#fde047"/><rect x="343.0" y="284.0" width="4" height="14" rx="2" fill="#fde047"/><rect x="253.0" y="422.0" width="4" height="14" rx="2" fill="#fde047"/>
+  <polygon points="205.0,524.0 187.0,554.0 223.0,554.0" fill="#38bdf8"/>
+</svg>

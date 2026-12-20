@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <rect width="100%" height="100%" fill="#0b1020"/>
+  <text x="20" y="28" fill="#e2e8f0" font-family="monospace" font-size="16">WAVE 1 | SCORE 75 | LIVES 3 | MODEL starfighter</text>
+  <text x="780" y="28" text-anchor="end" fill="#22d3ee" font-family="monospace" font-size="14">agent/ship</text>
+  <rect x="335.9" y="68.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="525.9" y="68.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="620.9" y="68.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="715.9" y="68.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="525.9" y="123.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="620.9" y="123.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="715.9" y="123.0" width="32" height="22" rx="4" fill="#f43f5e"/>
+  <rect x="344.3" y="114.0" width="4" height="14" rx="2" fill="#fde047"/><rect x="372.3" y="114.0" width="4" height="14" rx="2" fill="#fde047"/><rect x="321.7" y="264.0" width="4" height="14" rx="2" fill="#fde047"/><rect x="349.7" y="264.0" width="4" height="14" rx="2" fill="#fde047"/><rect x="219.7" y="414.0" width="4" height="14" rx="2" fill="#fde047"/><rect x="247.7" y="414.0" width="4" height="14" rx="2" fill="#fde047"/>
+  <circle cx="179.0" cy="540.0" r="32" fill="none" stroke="#22d3ee" stroke-width="2.5" stroke-dasharray="6 4"/>
+    <polygon points="178.99999999999966,518 168.99999999999966,536 150.99999999999966,554 168.99999999999966,550 178.99999999999966,558 188.99999999999966,550 206.99999999999966,554 188.99999999999966,536" fill="#38bdf8" stroke="#ffffff" stroke-width="1.2"/>
+    <rect x="176.0" y="530.0" width="6" height="10" rx="2" fill="#ffffff"/>
+    <rect x="167.0" y="554.0" width="5" height="9" rx="2" fill="#f97316"/>
+    <rect x="186.0" y="554.0" width="5" height="9" rx="2" fill="#f97316"/>
+</svg>

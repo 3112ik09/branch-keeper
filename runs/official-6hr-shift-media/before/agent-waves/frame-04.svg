@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <rect width="100%" height="100%" fill="#0b1020"/>
+  <text x="20" y="28" fill="#e2e8f0" font-family="monospace" font-size="16">WAVE 1 | SCORE 75 | LIVES 3 | MODEL classic</text>
+  <text x="780" y="28" text-anchor="end" fill="#22d3ee" font-family="monospace" font-size="14">agent/waves</text>
+  <polygon points="671.9999999999982,94 651.9999999999982,74 663.9999999999982,66 671.9999999999982,74 679.9999999999982,66 691.9999999999982,74" fill="#fb923c" stroke="#fef08a" stroke-width="1.5"/><rect x="631.0" y="68.0" width="32" height="22" rx="4" fill="#f43f5e"/><polygon points="678.7000000000005,112 658.7000000000005,92 670.7000000000005,84 678.7000000000005,92 686.7000000000005,84 698.7000000000005,92" fill="#fb923c" stroke="#fef08a" stroke-width="1.5"/><rect x="687.8" y="86.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="631.0" y="123.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="726.0" y="123.0" width="32" height="22" rx="4" fill="#f43f5e"/><rect x="687.8" y="141.0" width="32" height="22" rx="4" fill="#f43f5e"/>
+  <rect x="293.0" y="61.7" width="4" height="14" rx="2" fill="#fde047"/><rect x="203.0" y="199.7" width="4" height="14" rx="2" fill="#fde047"/><rect x="283.0" y="337.7" width="4" height="14" rx="2" fill="#fde047"/><rect x="373.0" y="475.7" width="4" height="14" rx="2" fill="#fde047"/>
+  <polygon points="400.0,524.0 382.0,554.0 418.0,554.0" fill="#38bdf8"/>
+</svg>

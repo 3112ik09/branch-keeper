@@ -1,22 +1,78 @@
 # Branch Keeper
 
-**Night-shift multi-agent integration crew built with Tirion + SonarQube and orchestrated on Omega.**
+**Overnight multi-agent branch integration for parallel AI coding agents — orchestrated by [Omega](https://github.com/future-agi/omega), built and repaired with Tirion, and gated by SonarQube Cloud.**
 
-When multiple AI coding agents (Claude + Gemini) work in parallel across separate `git worktree` branches, individual branches pass in isolation — yet break each other when combined (both via Git merge conflicts and silent semantic breakages).
+[![SonarQube Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=3112ik09_branch-keeper&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=3112ik09_branch-keeper)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![Node.js >= 22.18](https://img.shields.io/badge/Node.js-%3E%3D22.18-brightgreen.svg)](https://nodejs.org)
 
-**Branch Keeper** runs unattended overnight on **Omega** (`@future-agi/omega-*`):
-1. **Scout Agent:** Discovers new commits across parallel agent branches and determines a safe integration order.
-2. **Integrator & Detective Agent:** Merges branches one by one into `ready-for-morning` and runs tests after every step to catch both text conflicts and silent cross-branch regressions.
-3. **Fixer Worker (`tirion --prompt`):** Repairs broken merges and safe SonarQube issues (up to 3 bounded attempts, never deleting or weakening tests).
-4. **Quality Gate & Crash Recovery:** Checkpoints every step to disk (survives mid-run crashes without repeating finished steps), verifies SonarQube Cloud quality gate, updates a single PR to `main`, and generates the **Morning Report**.
+---
 
-## Quick Start
+## The Problem
+Teams now run multiple AI coding agents in parallel on separate branches (`agent/ship`, `agent/visuals`, `agent/waves`). Each branch passes its own tests in isolation — but merged together they clash with Git conflicts, silent semantic breaks, and broken interface contracts.
+
+**Branch Keeper** runs unattended overnight: it discovers parallel branches, ranks merge order by file overlap, integrates sequentially onto `ready-for-morning` (never mutating `main` overnight), enforces `CONTRACTS.md` + `features/*.json` + headless playtests + secret scans + SonarQube, repairs clashes with Tirion (or quarantines unfixable branches with a Decision Card), syncs healthy branches back with per-agent `handoffs/*.md` notes, and delivers an honest Morning Report.
+
+---
+
+## Live Proof & Artifacts (Official 6h 01m Unattended Run)
+- **Live Target Game Repo:** [3112ik09/arcade-wave-defender](https://github.com/3112ik09/arcade-wave-defender) (2D Canvas Space Invaders built across `agent/ship`, `agent/visuals`, `agent/waves`)
+- **Live Overnight PR:** [arcade-wave-defender #1 (`ready-for-morning -> main`)](https://github.com/3112ik09/arcade-wave-defender/pull/1) (`+881 / -38` lines, `4 -> 40` tests, `7/7` features verified)
+- **Official Morning Report:** [Markdown](./runs/official-6hr-shift-MORNING-REPORT.md) · [Interactive HTML](./docs/index.html) · [JSON Metrics](./runs/official-6hr-shift-metrics.json)
+- **Before vs. After Branch Visuals:** [Interactive Animated HTML Report](./docs/index.html) *(or regenerate the 1080p MP4 comparison via `./scripts/render-gameplay-videos.sh`)*
+- **Full Evidence & Honest Disclosure:** [docs/EVIDENCE.md](./docs/EVIDENCE.md) · [SHA-256 Checksums](./runs/official-6hr-shift-SHA256SUMS.txt)
+- **Tirion Build Provenance Logs:** [evidence/tirion-crew/](./evidence/tirion-crew/)
+
+### Official Run Highlights (`official-6hr-shift`)
+- **Duration:** `361 min` (**6h 01m** unattended: `2026-12-19T16:41:57Z → 22:43:03Z`)
+- **Cycles:** `10 / 10` (`v0.1.0-rc.1` → `v0.10.0-rc.1`), `30` branches checked
+- **Tests:** `4 → 40` (+36 tests added, `0` deleted), `7/7` feature manifests verified
+- **Conflicts Auto-Repaired (×2):** Cycle 1 `src/sim.js` *(disclosed planted clash)* + Cycle 9 `src/waves.js` *(100% organic live clash)* — 1 attempt each via Tirion
+- **Organic Quarantine (×1):** Cycle 7 `agent/waves` caught by pre-flight check (`BRANCH_SELF_BROKEN`) → quarantined with Decision Card while healthy branches still merged
+- **Pull-the-Plug Recoveries (×2):** Real `SIGKILL`s at Cycle 3 and Cycle 7 → resumed from atomic checkpoints with **`0` repeated steps**
+- **Security & Quality:** `0` secret leaks across all 10 cycles; SonarQube Cloud Quality Gate **`OK`** (`0` open issues, `0.0%` duplication, A/A/A)
+
+---
+
+## Try It in 10 Seconds (Zero API Keys Needed)
 
 ```bash
-cp .env.example .env
+git clone https://github.com/3112ik09/branch-keeper.git
+cd branch-keeper
+npm install
+
+# Run all 30 unit tests
 npm test
+
+# Run the keyless 2x SIGKILL crash-recovery drill (~5 seconds!)
+npm run drill
+
+# Verify SHA-256 checksums of the official 6-hour run
+(cd runs && shasum -a 256 -c official-6hr-shift-SHA256SUMS.txt)
 ```
 
-## License
+---
 
-MIT
+## Plug-and-Play CLI (`npx branch-keeper`)
+
+| Command | What It Does |
+|---|---|
+| `npx branch-keeper init [--repo <dir>]` | Scaffolds `branch-keeper.config.json`, `CONTRACTS.md`, `CODEOWNERS`, and `AGENT_BRANCH_RULE.md` in any repo. |
+| `npx branch-keeper watch --repo <dir>` | Watches any Git repo with external agent branches and runs the full integration, verification, quarantine, handoff, and Morning Report pipeline. |
+| `npx branch-keeper crew --repo <dir>` | Runs parallel config-driven Tirion builders from `backlog/<agent>.md` in isolated `git worktree` folders + continuous overnight integration. |
+| `npx branch-keeper drill` | Zero-API-key 2× `SIGKILL` crash-recovery proof (verifies `0` repeated steps & unique `Branch-Keeper-Step` Git trailers). |
+| `npx branch-keeper dashboard` | Launches the 2×2 live terminal monitor. |
+
+---
+
+## Architecture
+
+- **Orchestration (`@future-agi/omega-core`, `omega-sdk`, `omega-memory`):** `ScoutAgent` (overlap-ranked merge order), `DetectiveAgent` (classifies `GIT_CONFLICT` / `SEMANTIC_BREAK` / `OPPOSITE_PRODUCT_INTENT` against `CONTRACTS.md`), `VerifierAgent`, and persistent cross-cycle `OMEGA-MEMORY.md` lessons.
+- **Coding & Repair (`Tirion`):** Isolated `git worktree` builders + bounded 3-attempt Fixer with immutable existing-test guards (`snapshotTestFiles`), `sandbox_escape` verification, secret-stripped worker environments, and `tirion secrets scan`.
+- **Crash Safety:** Atomic temp-file+rename checkpoints (`src/checkpoint.js`), idempotent `Branch-Keeper-Step` Git commit trailers (`src/git-worktree.js`), and wall-clock `maxHours` anchored to `startedAt`.
+- **Morning Handover:** Per-cycle SonarQube Cloud gatekeeper with 3 AM outage fallback (`SONAR_UNAVAILABLE_DEFERRED`), single GitHub PR upsert (`src/github-pr.js`), release-candidate tags (`v0.<N>.0-rc.1`), quarantine-safe sync-back rebasing, per-agent `handoffs/<agent>.md`, animated before/after branch playtests, and `SHA256SUMS.txt`.
+
+---
+
+## License
+MIT — see [LICENSE](./LICENSE).

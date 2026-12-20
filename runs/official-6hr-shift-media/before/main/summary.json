@@ -1,0 +1,9 @@
+{
+  "label": "main",
+  "ticks": 240,
+  "score": 50,
+  "wave": 1,
+  "lives": 3,
+  "weapon": "single",
+  "shield": 0
+}

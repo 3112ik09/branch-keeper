@@ -1,0 +1,31 @@
+{
+  "runId": "official-6hr-shift",
+  "status": "COMPLETED",
+  "startedAt": "2026-12-19T16:41:57.712Z",
+  "finishedAt": "2026-12-19T22:43:03.840Z",
+  "durationMinutes": 361,
+  "cycles": 10,
+  "branchesChecked": 30,
+  "branchesMerged": [
+    "agent/visuals",
+    "agent/ship",
+    "agent/waves"
+  ],
+  "branchesQuarantined": [
+    "agent/waves"
+  ],
+  "fixesApplied": 2,
+  "crashRecoveries": 2,
+  "repeatedStepsAfterRestart": 0,
+  "testCountStart": 4,
+  "testCountEnd": 40,
+  "featuresVerified": {
+    "passed": 7,
+    "total": 7
+  },
+  "prUrl": null,
+  "sonar": {
+    "before": null,
+    "after": null
+  }
+}
