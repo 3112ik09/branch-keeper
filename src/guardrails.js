@@ -222,7 +222,7 @@ export function snapshotTestFiles(cwd) {
  * Checks newly added or modified test files for reward-hacking signals:
  * skipped/focused tests (.skip/.only/xit/todo) or tests added without assertions.
  */
-export function checkTestIntegrity(cwd, preMergeSnapshot = { files: {} }) {
+export function checkTestIntegrity(cwd, preMergeSnapshot) {
   const beforeFiles = preMergeSnapshot?.files ?? {};
   const violations = [];
 
@@ -314,16 +314,17 @@ function findStaleCallers(cwd, targetRel, removedSymbol) {
   const baseName = path.basename(targetRel);
   const callers = [];
   const dirs = [path.join(cwd, "src"), path.join(cwd, "test")];
-  const importRegex = new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*["'][^"']*${baseName.replace(".", "\\.")}["']`, "g");
   const symWord = new RegExp(`\\b${removedSymbol}\\b`);
 
   for (const dir of dirs) {
     for (const file of listFiles(dir, isJsSourceFile)) {
       const rel = path.relative(cwd, file).split(path.sep).join("/");
       if (rel === targetRel) continue;
-      const content = fs.readFileSync(file, "utf8");
-      for (const m of content.matchAll(importRegex)) {
-        if (symWord.test(m[1])) {
+      for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+        if (!line.includes("import") || !line.includes(baseName)) continue;
+        const open = line.indexOf("{");
+        const close = line.indexOf("}", open + 1);
+        if (open !== -1 && close !== -1 && symWord.test(line.slice(open + 1, close))) {
           callers.push(rel);
           break;
         }

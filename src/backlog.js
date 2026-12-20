@@ -9,7 +9,7 @@ import path from "node:path";
 export function parseBacklogTasks(markdown) {
   return markdown
     .split(/\r?\n/)
-    .map((line) => line.match(/^\s*-\s*\[[ xX]\]\s+(.+)$/)?.[1]?.trim() || "")
+    .map((line) => line.trim().match(/^-\s\[[ xX]\]\s+(.+)$/)?.[1]?.trim() || "")
     .filter(Boolean);
 }
 
