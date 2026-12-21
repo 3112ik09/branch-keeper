@@ -238,7 +238,8 @@ function buildSonarRepairPrompt({ projectKey, issues, failedConditions, testComm
     `1. Fix every listed SonarQube issue at its root cause with the smallest clean change.\n` +
     `2. Do NOT add NOSONAR or suppression comments.\n` +
     `3. Do NOT delete or weaken any test in test/.\n` +
-    `4. Ensure \`${testCommand || "npm test"}\` passes.`
+    `4. Ensure \`${testCommand || "npm test"}\` passes.\n` +
+    `5. Do NOT run git commit or git push; Branch Keeper commits and pushes after verification.`
   );
 }
 

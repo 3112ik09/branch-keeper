@@ -1,0 +1,40 @@
+[2026-12-21T14:52:55.658Z] [Omega] (SHIFT_START) Starting Night Shift sonar-gate-demo (1 cycles, sync every 1 min) on /Users/ishu/Kaggle_comp/arcade-wave-defender
+[2026-12-21T14:52:58.408Z] [Omega] (CYCLE_1_START) === Cycle 1/1 started ===
+[2026-12-21T14:53:01.039Z] [Omega-Scout] (CYCLE_1_SCOUT) Omega Scout rationale: Integrate `agent/ship` first as it is the only branch and has no conflicting file overlaps.
+[2026-12-21T14:53:01.685Z] [Omega-Integrator] (MERGE_ATTEMPT) Integrating branch agent/ship onto ready-for-morning...
+[2026-12-21T14:53:02.436Z] [Omega-Integrator] (MERGE_CLEAN_PASS) Branch agent/ship merged cleanly and all unit tests passed!
+[2026-12-21T14:53:02.871Z] [Omega-Verifier] (CYCLE_1_FEATURE_MANIFESTS) Feature manifests: 7/7 verified (0 failed).
+[2026-12-21T14:53:03.317Z] [Omega-Verifier] (CYCLE_1_QUALITY_GATE) Quality gates checked -> Tirion secret scan: CLEAN | SonarQube (3112ik09_arcade-wave-defender): OK
+[2026-12-21T14:53:08.953Z] [Omega] (GIT_PUSH) Remote push (ready-for-morning): OK
+[2026-12-21T14:53:33.557Z] [Omega-Verifier] (CYCLE_1_SONAR_WAIT) Sonar analysis wait: ERROR
+[2026-12-21T14:53:34.167Z] [Tirion-SonarFixer] (SONAR_FIX_ATTEMPT_1) SonarQube gate ERROR — Tirion Sonar-Fixer attempt 1/2 (1 open issue(s))...
+[2026-12-21T14:53:34.199Z] [Tirion-SonarFixer] (TIRION_BUILD_START) Launching Tirion (google:gemini-3.5-flash-lite) in /Users/ishu/Kaggle_comp/branch_keeper/.worktrees/sonar-gate-demo/wt-integration
+[2026-12-21T14:53:42.506Z] [Tirion-SonarFixer] (STREAM) I have successfully resolved the SonarQube issue:
+- Fixed the `S1764` MAJOR issue in `src/ship.js` at line 140 by removing the redundant identical sub-expression `|| value > maxSpeed` in `clampBoostSpeed`.
+- Verified that all 40 unit tests pass successfully (`npm test`).
+- Committed the fix.
+[2026-12-21T14:53:43.804Z] [Tirion-SonarFixer] (TIRION_DONE) Tirion exited with code 0
+[2026-12-21T14:53:45.186Z] [Tirion-SonarFixer] (SONAR_FIX_ATTEMPT_2) SonarQube gate ERROR — Tirion Sonar-Fixer attempt 2/2 (1 open issue(s))...
+[2026-12-21T14:53:45.215Z] [Tirion-SonarFixer] (TIRION_BUILD_START) Launching Tirion (google:gemini-3.5-flash-lite) in /Users/ishu/Kaggle_comp/branch_keeper/.worktrees/sonar-gate-demo/wt-integration
+[2026-12-21T14:54:10.733Z] [Tirion-SonarFixer] (STREAM) I have resolved the SonarQube issue in `src/ship.js` (S1764 — identical sub-expressions on both sides of `||` in `clampBoostSpeed`), cleaned up the failed edit states, and verified that all 40 unit tests pass successfully.
+[2026-12-21T14:54:11.877Z] [Tirion-SonarFixer] (TIRION_DONE) Tirion exited with code 0
+[2026-12-21T14:54:12.690Z] [Omega-Verifier] (SONAR_GATE_ROLLBACK) Red SonarQube gate persisted after Tirion repair: integration rolled back to cycle start.
+[2026-12-21T14:54:16.081Z] [Omega] (MORNING_REPORT_READY) Shift complete! Morning Report written to /Users/ishu/Kaggle_comp/branch_keeper/runs/sonar-gate-demo-MORNING-REPORT.md
+[2026-12-21T14:55:26.296Z] [Omega] (SHIFT_START) Starting Night Shift sonar-gate-demo (1 cycles, sync every 1 min) on /Users/ishu/Kaggle_comp/arcade-wave-defender
+[2026-12-21T14:55:28.436Z] [Omega] (CYCLE_1_START) === Cycle 1/1 started ===
+[2026-12-21T14:55:31.157Z] [Omega-Scout] (CYCLE_1_SCOUT) Omega Scout rationale: Integrate `agent/ship` first as the sole candidate branch to safely merge modifications to `src/ship.js`.
+[2026-12-21T14:55:31.799Z] [Omega-Integrator] (MERGE_ATTEMPT) Integrating branch agent/ship onto ready-for-morning...
+[2026-12-21T14:55:32.558Z] [Omega-Integrator] (MERGE_CLEAN_PASS) Branch agent/ship merged cleanly and all unit tests passed!
+[2026-12-21T14:55:32.988Z] [Omega-Verifier] (CYCLE_1_FEATURE_MANIFESTS) Feature manifests: 7/7 verified (0 failed).
+[2026-12-21T14:55:33.501Z] [Omega-Verifier] (CYCLE_1_QUALITY_GATE) Quality gates checked -> Tirion secret scan: CLEAN | SonarQube (3112ik09_arcade-wave-defender): ERROR
+[2026-12-21T14:55:34.607Z] [Omega] (GIT_PUSH) Remote push (ready-for-morning): OK
+[2026-12-21T14:55:35.298Z] [Omega-Verifier] (CYCLE_1_SONAR_WAIT) Sonar analysis wait: ERROR
+[2026-12-21T14:55:35.744Z] [Tirion-SonarFixer] (SONAR_FIX_ATTEMPT_1) SonarQube gate ERROR — Tirion Sonar-Fixer attempt 1/2 (1 open issue(s))...
+[2026-12-21T14:55:35.788Z] [Tirion-SonarFixer] (TIRION_BUILD_START) Launching Tirion (google:gemini-3.5-flash-lite) in /Users/ishu/Kaggle_comp/branch_keeper/.worktrees/sonar-gate-demo/wt-integration
+[2026-12-21T14:55:43.424Z] [Tirion-SonarFixer] (STREAM) I have fixed the SonarQube issue (`javascript:S1764`) in `src/ship.js`:
+- Corrected `clampBoostSpeed` by removing the redundant identical sub-expression `value > maxSpeed || value > maxSpeed`.
+- Verified that all unit tests pass successfully (`npm test` passes 40/40 tests).
+[2026-12-21T14:55:44.769Z] [Tirion-SonarFixer] (TIRION_DONE) Tirion exited with code 0
+[2026-12-21T14:56:11.518Z] [Omega-Verifier] (SONAR_GATE_REPAIRED) SonarQube gate repaired by Tirion in 1 attempt(s) -> OK
+[2026-12-21T14:56:11.680Z] [Omega] (CYCLE_1_HANDOFFS) Release candidate v0.1.0-rc.1 tagged; 1 agent handoff(s) written.
+[2026-12-21T14:56:12.188Z] [Omega] (MORNING_REPORT_READY) Shift complete! Morning Report written to /Users/ishu/Kaggle_comp/branch_keeper/runs/sonar-gate-demo-MORNING-REPORT.md

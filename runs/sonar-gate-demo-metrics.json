@@ -1,0 +1,41 @@
+{
+  "runId": "sonar-gate-demo",
+  "status": "COMPLETED",
+  "startedAt": "2026-12-21T14:55:26.294Z",
+  "finishedAt": "2026-12-21T14:56:12.183Z",
+  "durationMinutes": 1,
+  "cycles": 1,
+  "branchesChecked": 3,
+  "branchesMerged": [
+    "agent/ship"
+  ],
+  "branchesQuarantined": [],
+  "fixesApplied": 1,
+  "crashRecoveries": 0,
+  "repeatedStepsAfterRestart": 0,
+  "testCountStart": 4,
+  "testCountEnd": 40,
+  "featuresVerified": {
+    "passed": 7,
+    "total": 7
+  },
+  "prUrl": null,
+  "sonar": {
+    "before": {
+      "bugs": "1",
+      "vulnerabilities": "0",
+      "code_smells": "0",
+      "coverage": null,
+      "duplicated_lines_density": "0.0",
+      "alert_status": "ERROR"
+    },
+    "after": {
+      "bugs": "0",
+      "vulnerabilities": "0",
+      "code_smells": "0",
+      "coverage": null,
+      "duplicated_lines_density": "0.0",
+      "alert_status": "OK"
+    }
+  }
+}

@@ -44,6 +44,10 @@ Teams now run multiple AI coding agents in parallel on separate branches (`agent
 - **Pull-the-Plug Recoveries (×2):** Real `SIGKILL`s at Cycle 3 & Cycle 7 → resumed with **`0` repeated steps** (`4/4` total live crash recoveries across both shifts)
 - **Security & Quality:** `0` secret leaks across all 20 cycles; SonarQube Cloud Quality Gate **`OK`** on `3112ik09_branch-keeper` (23 modules, 37 tests, `0` open issues, `0.0%` duplication, A/A/A)
 
+**Disclosed Capability Demo (`sonar-gate-demo` — Live SonarQube `ERROR → Tirion Fix → OK` Loop):**
+- **Disclosed Planted Bug:** Intentionally added a `javascript:S1764` reliability bug (`value > maxSpeed || value > maxSpeed`) to `agent/ship` (`src/ship.js`) to test the live SonarQube-to-Tirion loop end-to-end on [arcade-wave-defender #1](https://github.com/3112ik09/arcade-wave-defender/pull/1) · [Report](./runs/sonar-gate-demo-MORNING-REPORT.md) · [Log](./runs/sonar-gate-demo.log) · [Metrics](./runs/sonar-gate-demo-metrics.json) · [SHA-256](./runs/sonar-gate-demo-SHA256SUMS.txt)
+- **Live Result (`48s`):** SonarCloud PR #1 returned **`ERROR`** (`bugs: 1`) → `Tirion-SonarFixer` fetched the live SonarQube issue, fixed `src/ship.js`, passed `40/40` tests, pushed to `ready-for-morning`, and SonarCloud PR #1 flipped **`ERROR → OK`** (`bugs: 1 → 0`, `SONAR_GATE_REPAIRED` in 1 attempt)
+
 ---
 
 ## Try It in 10 Seconds (Zero API Keys Needed)

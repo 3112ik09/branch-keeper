@@ -1,0 +1,9 @@
+{
+  "label": "agent/visuals",
+  "ticks": 240,
+  "score": 140,
+  "wave": 1,
+  "lives": 3,
+  "weapon": "twin",
+  "shield": 2
+}

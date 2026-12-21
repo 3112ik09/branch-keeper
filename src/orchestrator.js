@@ -87,6 +87,7 @@ async function handleRedSonarGate({
   reserveTirionCall,
   logger,
 }) {
+  let preFixSha = getHeadSha(integrationDir);
   const repairRes = await repairSonarGateWithTirion({
     projectKey: config.sonarProjectKey,
     sonarToken: config.secrets.sonarToken,
@@ -96,7 +97,10 @@ async function handleRedSonarGate({
     testCommand,
     knownSecrets: config.knownSecrets,
     reserveCall: () => reserveTirionCall("Tirion-SonarFixer"),
-    snapshotTests: () => snapshotTestFiles(integrationDir),
+    snapshotTests: () => {
+      preFixSha = getHeadSha(integrationDir);
+      return snapshotTestFiles(integrationDir);
+    },
     checkTestsUntouched: (snap) => verifyExistingTestsUntouched(integrationDir, snap),
     captureBaseline: () => captureRepoStatus(repoDir),
     assertNoEscape: (baseline) => assertNoSandboxEscape(repoDir, baseline),
@@ -118,15 +122,17 @@ async function handleRedSonarGate({
       }),
     verifyTests: () => verifyIntegration(integrationDir, config.commands),
     revertWorkingTree: () => {
-      git(integrationDir, ["reset", "--hard", "HEAD"]);
+      git(integrationDir, ["reset", "--hard", preFixSha]);
       git(integrationDir, ["clean", "-fd"]);
     },
     commitAndPush: (attempt) => {
       const dirty = git(integrationDir, ["status", "--porcelain"]);
-      if (!dirty) return { ok: false, commitSha: getHeadSha(integrationDir) };
-      git(integrationDir, ["add", "."]);
-      git(integrationDir, ["commit", "-m", `fix(sonar): resolve SonarQube quality gate issues (attempt ${attempt})`]);
+      if (dirty) {
+        git(integrationDir, ["add", "."]);
+        git(integrationDir, ["commit", "-m", `fix(sonar): resolve SonarQube quality gate issues (attempt ${attempt})`]);
+      }
       const commitSha = getHeadSha(integrationDir);
+      if (!dirty && commitSha === preFixSha) return { ok: false, commitSha };
       if (config.pushRemote && config.secrets.githubToken) {
         const pushed = pushBranchSafely({
           repoDir,
