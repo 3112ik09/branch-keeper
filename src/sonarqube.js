@@ -16,13 +16,18 @@ function normalizeGateStatus(raw) {
   return Object.hasOwn(GATE_STATUS_MAP, raw) ? GATE_STATUS_MAP[raw] : "UNKNOWN";
 }
 
-function sonarGet(path, sonarToken, fetchImpl) {
-  const basic = Buffer.from(`${sonarToken}:`).toString("base64");
-  return fetchImpl(`${SONAR_API}${path}`, { headers: { Authorization: `Basic ${basic}` } });
+function sanitizePullRequest(pullRequest) {
+  const num = Number.parseInt(String(pullRequest ?? ""), 10);
+  return Number.isInteger(num) && num > 0 ? String(num) : null;
 }
 
-function prQuery(pullRequest) {
-  return pullRequest ? `&pullRequest=${encodeURIComponent(String(pullRequest))}` : "";
+function sonarGet(endpoint, params, sonarToken, fetchImpl) {
+  const url = new URL(`${SONAR_API}${endpoint}`);
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
+  }
+  const basic = Buffer.from(`${sonarToken}:`).toString("base64");
+  return fetchImpl(url.toString(), { headers: { Authorization: `Basic ${basic}` } });
 }
 
 /** Finds an active SonarQube Cloud pull request key for `branch`, or `null` if none exists. */
@@ -34,15 +39,11 @@ export async function resolvePullRequestKey({
 }) {
   if (!sonarToken || !projectKey || !branch) return null;
   try {
-    const res = await sonarGet(
-      `/project_pull_requests/list?project=${encodeURIComponent(projectKey)}`,
-      sonarToken,
-      fetchImpl
-    );
+    const res = await sonarGet("/project_pull_requests/list", { project: projectKey }, sonarToken, fetchImpl);
     if (!res.ok) return null;
     const data = await res.json();
     const match = (data?.pullRequests || []).find((pr) => pr.branch === branch);
-    return match?.key ? String(match.key) : null;
+    return sanitizePullRequest(match?.key);
   } catch {
     return null;
   }
@@ -64,11 +65,12 @@ export async function checkSonarQualityGate({
     return { ok: true, status: "SKIPPED_NO_CONFIG", conditions: [] };
   }
 
-  const basic = Buffer.from(`${sonarToken}:`).toString("base64");
   try {
-    const res = await fetchImpl(
-      `https://sonarcloud.io/api/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}${prQuery(pullRequest)}`,
-      { headers: { Authorization: `Basic ${basic}` } }
+    const res = await sonarGet(
+      "/qualitygates/project_status",
+      { projectKey, pullRequest: sanitizePullRequest(pullRequest) },
+      sonarToken,
+      fetchImpl
     );
     const data = await res.json();
     const status = normalizeGateStatus(data?.projectStatus?.status);
@@ -99,10 +101,16 @@ export async function fetchSonarMeasures({
   fetchImpl = fetch,
 }) {
   try {
-    const path =
-      `/measures/component?component=${encodeURIComponent(projectKey)}` +
-      `&metricKeys=${MEASURE_KEYS.join(",")}${prQuery(pullRequest)}`;
-    const res = await sonarGet(path, sonarToken, fetchImpl);
+    const res = await sonarGet(
+      "/measures/component",
+      {
+        component: projectKey,
+        metricKeys: MEASURE_KEYS.join(","),
+        pullRequest: sanitizePullRequest(pullRequest),
+      },
+      sonarToken,
+      fetchImpl
+    );
     if (!res.ok) return { ok: false, status: DEFERRED };
     const data = await res.json();
     const byMetric = new Map((data?.component?.measures || []).map((m) => [m.metric, m.value]));
@@ -115,23 +123,16 @@ export async function fetchSonarMeasures({
 
 /** True once SonarQube lists an analysis of `commitSha`; throws on a non-OK response. */
 async function isCommitAnalyzed({ projectKey, sonarToken, commitSha, pullRequest, fetchImpl }) {
-  if (pullRequest) {
-    const res = await sonarGet(
-      `/project_pull_requests/list?project=${encodeURIComponent(projectKey)}`,
-      sonarToken,
-      fetchImpl
-    );
+  const safePr = sanitizePullRequest(pullRequest);
+  if (safePr) {
+    const res = await sonarGet("/project_pull_requests/list", { project: projectKey }, sonarToken, fetchImpl);
     if (!res.ok) throw new Error(`SonarQube HTTP ${res.status}`);
     const data = await res.json();
     return (data?.pullRequests || []).some(
-      (pr) => String(pr.key) === String(pullRequest) && pr.commit?.sha === commitSha
+      (pr) => sanitizePullRequest(pr.key) === safePr && pr.commit?.sha === commitSha
     );
   }
-  const res = await sonarGet(
-    `/project_analyses/search?project=${encodeURIComponent(projectKey)}`,
-    sonarToken,
-    fetchImpl
-  );
+  const res = await sonarGet("/project_analyses/search", { project: projectKey }, sonarToken, fetchImpl);
   if (!res.ok) throw new Error(`SonarQube HTTP ${res.status}`);
   const data = await res.json();
   return (data?.analyses || []).some((a) => a.revision === commitSha);
@@ -183,10 +184,17 @@ export async function fetchOpenSonarIssues({
   if (!sonarToken || !projectKey) return [];
 
   try {
-    const path =
-      `/issues/search?componentKeys=${encodeURIComponent(projectKey)}` +
-      `&resolved=false&ps=${limit}${prQuery(pullRequest)}`;
-    const res = await sonarGet(path, sonarToken, fetchImpl);
+    const res = await sonarGet(
+      "/issues/search",
+      {
+        componentKeys: projectKey,
+        resolved: "false",
+        ps: limit,
+        pullRequest: sanitizePullRequest(pullRequest),
+      },
+      sonarToken,
+      fetchImpl
+    );
     if (!res.ok) return [];
     const data = await res.json();
     return (data.issues || []).map((issue) => ({
