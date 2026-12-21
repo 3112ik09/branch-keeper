@@ -1,0 +1,42 @@
+{
+  "runId": "official-6hr-shift-v2",
+  "status": "COMPLETED",
+  "startedAt": "2026-12-20T15:02:11.639Z",
+  "finishedAt": "2026-12-20T21:02:54.279Z",
+  "durationMinutes": 361,
+  "cycles": 10,
+  "branchesChecked": 30,
+  "branchesMerged": [
+    "agent/waves",
+    "agent/visuals"
+  ],
+  "branchesQuarantined": [],
+  "fixesApplied": 0,
+  "crashRecoveries": 2,
+  "repeatedStepsAfterRestart": 0,
+  "testCountStart": 4,
+  "testCountEnd": 40,
+  "featuresVerified": {
+    "passed": 7,
+    "total": 7
+  },
+  "prUrl": "https://github.com/3112ik09/arcade-wave-defender/pull/1",
+  "sonar": {
+    "before": {
+      "bugs": "0",
+      "vulnerabilities": "0",
+      "code_smells": "0",
+      "coverage": null,
+      "duplicated_lines_density": "0.0",
+      "alert_status": null
+    },
+    "after": {
+      "bugs": "0",
+      "vulnerabilities": "0",
+      "code_smells": "0",
+      "coverage": null,
+      "duplicated_lines_density": "0.0",
+      "alert_status": null
+    }
+  }
+}

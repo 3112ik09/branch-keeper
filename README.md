@@ -29,14 +29,20 @@ Teams now run multiple AI coding agents in parallel on separate branches (`agent
 - **Full Evidence & Honest Disclosure:** [docs/EVIDENCE.md](./docs/EVIDENCE.md) · [SHA-256 Checksums](./runs/official-6hr-shift-SHA256SUMS.txt)
 - **Tirion Build Provenance Logs:** [evidence/tirion-crew/](./evidence/tirion-crew/)
 
-### Official Run Highlights (`official-6hr-shift`)
-- **Duration:** `361 min` (**6h 01m** unattended: `2026-12-19T16:41:57Z → 22:43:03Z`)
-- **Cycles:** `10 / 10` (`v0.1.0-rc.1` → `v0.10.0-rc.1`), `30` branches checked
-- **Tests:** `4 → 40` (+36 tests added, `0` deleted), `7/7` feature manifests verified
+### Official Run Highlights (2 Full 6-Hour Shifts — **12h 02m** Unattended Total)
+
+**Run #1 (`official-6hr-shift` — Full Parallel Build & Conflict Resolution):**
+- **Duration:** `361 min` (**6h 01m** unattended: `2026-12-19T16:41:57Z → 22:43:03Z`) · [Report](./runs/official-6hr-shift-MORNING-REPORT.md) · [SHA-256](./runs/official-6hr-shift-SHA256SUMS.txt)
+- **Cycles & Tests:** `10 / 10` (`v0.1.0-rc.1` → `v0.10.0-rc.1`), `30` branches checked, tests **`4 → 40`** (+36 added, `0` deleted), `7/7` features verified
 - **Conflicts Auto-Repaired (×2):** Cycle 1 `src/sim.js` *(disclosed planted clash)* + Cycle 9 `src/waves.js` *(100% organic live clash)* — 1 attempt each via Tirion
 - **Organic Quarantine (×1):** Cycle 7 `agent/waves` caught by pre-flight check (`BRANCH_SELF_BROKEN`) → quarantined with Decision Card while healthy branches still merged
-- **Pull-the-Plug Recoveries (×2):** Real `SIGKILL`s at Cycle 3 and Cycle 7 → resumed from atomic checkpoints with **`0` repeated steps**
-- **Security & Quality:** `0` secret leaks across all 10 cycles; SonarQube Cloud Quality Gate **`OK`** (`0` open issues, `0.0%` duplication, A/A/A)
+- **Pull-the-Plug Recoveries (×2):** Real `SIGKILL`s at Cycle 3 & Cycle 7 → resumed from atomic checkpoints with **`0` repeated steps**
+
+**Run #2 (`official-6hr-shift-v2` — Live PR Upsert & Target-Repo SonarQube Verification):**
+- **Duration:** `361 min` (**6h 01m** unattended: `2026-12-20T15:02:11Z → 21:02:54Z`) · [Report](./runs/official-6hr-shift-v2-MORNING-REPORT.md) · [SHA-256](./runs/official-6hr-shift-v2-SHA256SUMS.txt)
+- **Live GitHub PR & SonarQube:** Auto-updated [arcade-wave-defender #1](https://github.com/3112ik09/arcade-wave-defender/pull/1) live on every green cycle (`0` HTTP errors); target SonarQube Cloud measures **`0` bugs, `0` vulnerabilities, `0` code smells, `0.0%` duplication**
+- **Pull-the-Plug Recoveries (×2):** Real `SIGKILL`s at Cycle 3 & Cycle 7 → resumed with **`0` repeated steps** (`4/4` total live crash recoveries across both shifts)
+- **Security & Quality:** `0` secret leaks across all 20 cycles; SonarQube Cloud Quality Gate **`OK`** on `3112ik09_branch-keeper` (`0` open issues, `0.0%` duplication, A/A/A)
 
 ---
 
@@ -47,14 +53,14 @@ git clone https://github.com/3112ik09/branch-keeper.git
 cd branch-keeper
 npm install
 
-# Run all 30 unit tests
+# Run all 36 unit tests
 npm test
 
 # Run the keyless 2x SIGKILL crash-recovery drill (~5 seconds!)
 npm run drill
 
-# Verify SHA-256 checksums of the official 6-hour run
-(cd runs && shasum -a 256 -c official-6hr-shift-SHA256SUMS.txt)
+# Verify SHA-256 checksums of both official 6-hour runs
+(cd runs && shasum -a 256 -c official-6hr-shift-SHA256SUMS.txt && shasum -a 256 -c official-6hr-shift-v2-SHA256SUMS.txt)
 ```
 
 ---
