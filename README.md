@@ -38,11 +38,11 @@ Teams now run multiple AI coding agents in parallel on separate branches (`agent
 - **Organic Quarantine (×1):** Cycle 7 `agent/waves` caught by pre-flight check (`BRANCH_SELF_BROKEN`) → quarantined with Decision Card while healthy branches still merged
 - **Pull-the-Plug Recoveries (×2):** Real `SIGKILL`s at Cycle 3 & Cycle 7 → resumed from atomic checkpoints with **`0` repeated steps**
 
-**Run #2 (`official-6hr-shift-v2` — Live PR Upsert & Target-Repo SonarQube Verification):**
+**Run #2 (`official-6hr-shift-v2` — Live PR Upsert & 2nd Crash-Recovery Shift):**
 - **Duration:** `361 min` (**6h 01m** unattended: `2026-12-20T15:02:11Z → 21:02:54Z`) · [Report](./runs/official-6hr-shift-v2-MORNING-REPORT.md) · [SHA-256](./runs/official-6hr-shift-v2-SHA256SUMS.txt)
-- **Live GitHub PR & SonarQube:** Auto-updated [arcade-wave-defender #1](https://github.com/3112ik09/arcade-wave-defender/pull/1) live on every green cycle (`0` HTTP errors); target SonarQube Cloud measures **`0` bugs, `0` vulnerabilities, `0` code smells, `0.0%` duplication**
+- **Live GitHub PR Upsert & SonarCloud PR #1:** Auto-updated [arcade-wave-defender #1](https://github.com/3112ik09/arcade-wave-defender/pull/1) live on every green cycle (`10/10` cycles, `0` HTTP errors). SonarCloud Automatic Analysis scanned PR #1 live (`2026-12-20T19:03:32Z`) with Quality Gate **`OK`** (`0` bugs, `0` vulnerabilities, `0` code smells, `0.0%` duplication); note that `v2` logs recorded `NONE` because `src/sonarqube.js` originally queried `main` before `&pullRequest` support was added after Run #2.
 - **Pull-the-Plug Recoveries (×2):** Real `SIGKILL`s at Cycle 3 & Cycle 7 → resumed with **`0` repeated steps** (`4/4` total live crash recoveries across both shifts)
-- **Security & Quality:** `0` secret leaks across all 20 cycles; SonarQube Cloud Quality Gate **`OK`** on `3112ik09_branch-keeper` (`0` open issues, `0.0%` duplication, A/A/A)
+- **Security & Quality:** `0` secret leaks across all 20 cycles; SonarQube Cloud Quality Gate **`OK`** on `3112ik09_branch-keeper` (23 modules, 37 tests, `0` open issues, `0.0%` duplication, A/A/A)
 
 ---
 
@@ -53,7 +53,7 @@ git clone https://github.com/3112ik09/branch-keeper.git
 cd branch-keeper
 npm install
 
-# Run all 36 unit tests
+# Run all 37 unit tests
 npm test
 
 # Run the keyless 2x SIGKILL crash-recovery drill (~5 seconds!)
@@ -81,9 +81,18 @@ npm run drill
 
 - **Orchestration (`@future-agi/omega-core`, `omega-sdk`, `omega-memory`):** `ScoutAgent` (overlap-ranked merge order), `DetectiveAgent` (classifies `GIT_CONFLICT` / `SEMANTIC_BREAK` / `OPPOSITE_PRODUCT_INTENT` against `CONTRACTS.md`), `VerifierAgent`, and persistent cross-cycle `OMEGA-MEMORY.md` lessons.
 - **Coding & Repair (`Tirion`):** Isolated `git worktree` builders + bounded Fixer for merge conflicts, `INTERFACE_DRIFT` (removed/renamed exports), and red SonarQube gates (`repairSonarGateWithTirion`), plus deterministic `package-lock.json` conflict healing (`healLockfileConflict`), immutable existing-test + `TEST_INTEGRITY_VIOLATION` guards (blocking `.skip`/`.only`/assertionless tests → Quarantine), `sandbox_escape` verification, secret-stripped worker environments, and `tirion secrets scan`.
-- **Research-Backed Sync-Back:** Per-agent `handoffs/<agent>.md` implements the oracle-message coordination pattern validated in *Passes Alone, Fails Together* ([arXiv:2609.25396](https://arxiv.org/abs/2609.25396), 98%/82% reduction in cross-agent interface interference on constructed pairs).
+- **Research-Inspired Sync-Back:** Per-agent `handoffs/<agent>.md` applies the oracle-message coordination pattern from *Passes Alone, Fails Together* ([arXiv:2609.25396](https://arxiv.org/abs/2609.25396)), where passing structured peer-change notes reduced cross-agent interface interference on constructed pairs.
 - **Crash Safety:** Atomic temp-file+rename checkpoints (`src/checkpoint.js`), idempotent `Branch-Keeper-Step` Git commit trailers (`src/git-worktree.js`), and wall-clock `maxHours` anchored to `startedAt`.
-- **Morning Handover:** Per-cycle SonarQube Cloud gatekeeper with 3 AM outage fallback (`SONAR_UNAVAILABLE_DEFERRED`), single GitHub PR upsert (`src/github-pr.js`), release-candidate tags (`v0.<N>.0-rc.1`), quarantine-safe sync-back rebasing, per-agent `handoffs/<agent>.md`, animated before/after branch playtests, and `SHA256SUMS.txt`.
+- **Morning Handover:** Per-cycle SonarQube Cloud gatekeeper (PR-scoped via `&pullRequest=<n>` with 3 AM outage fallback `SONAR_UNAVAILABLE_DEFERRED`), single GitHub PR upsert (`src/github-pr.js`), release-candidate tags (`v0.<N>.0-rc.1`), quarantine-safe sync-back rebasing, per-agent `handoffs/<agent>.md`, animated before/after branch playtests, and `SHA256SUMS.txt`.
+
+---
+
+## AI Tools Used
+- **Tirion** *(main build & runtime coding tool)*: Built core Branch Keeper modules (provenance logs in [evidence/tirion-crew/](./evidence/tirion-crew/)), powers parallel worktree builders (`agent/ship`, `agent/visuals`, `agent/waves`), runs the bounded conflict / `INTERFACE_DRIFT` / red-Sonar-gate Fixer, and executes `tirion secrets scan`.
+- **Omega (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory`)**: Orchestrates `ScoutAgent`, `DetectiveAgent`, and `VerifierAgent` with persistent cross-cycle `OMEGA-MEMORY.md` lessons.
+- **Other AI Tools Used Besides Tirion**:
+  - **Antigravity** (Google DeepMind agentic IDE): Used for architecture planning, code review, live verification, and test/documentation audits.
+  - **Google Gemini** (`gemini-2.5-flash` / `gemini-2.5-pro`) & **Anthropic Claude** (`claude-sonnet-4-20250514`): Underlying LLM providers powering Tirion workers/fixers and Omega agents.
 
 ---
 

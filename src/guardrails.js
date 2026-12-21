@@ -293,7 +293,7 @@ function extractExportedNames(content) {
   }
   for (const m of content.matchAll(/\bexport\s*\{([^}]+)\}/g)) {
     for (const part of m[1].split(",")) {
-      const alias = part.trim().split(/\s+as\s+/i).pop()?.trim();
+      const alias = part.trim().split(/\s+/).at(-1);
       if (alias && /^[a-zA-Z_$][\w$]*$/.test(alias)) names.add(alias);
     }
   }

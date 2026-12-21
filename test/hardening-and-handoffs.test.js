@@ -10,6 +10,7 @@ import {
   fetchOpenSonarIssues,
   fetchSonarMeasures,
   repairSonarGateWithTirion,
+  resolvePullRequestKey,
   waitForSonarAnalysis,
 } from "../src/sonarqube.js";
 
@@ -274,4 +275,43 @@ test("repairSonarGateWithTirion rejects and reverts when Tirion weakens tests", 
   assert.equal(res.repaired, false);
   assert.equal(reverts, 2);
   assert.equal(pushes, 0);
+});
+
+test("resolvePullRequestKey and waitForSonarAnalysis scope SonarQube queries to pullRequest", async () => {
+  const api = fakeFetch([
+    [
+      "project_pull_requests/list",
+      () =>
+        json({
+          pullRequests: [
+            { key: "1", branch: "ready-for-morning", commit: { sha: "pr-sha-99" } },
+          ],
+        }),
+    ],
+    [
+      "qualitygates/project_status",
+      () => json({ projectStatus: { status: "OK", conditions: [] } }),
+    ],
+  ]);
+
+  const prKey = await resolvePullRequestKey({
+    projectKey: "proj",
+    sonarToken: TOKEN,
+    branch: "ready-for-morning",
+    fetchImpl: api.impl,
+  });
+  assert.equal(prKey, "1");
+
+  const res = await waitForSonarAnalysis({
+    projectKey: "proj",
+    sonarToken: TOKEN,
+    commitSha: "pr-sha-99",
+    pullRequest: prKey,
+    timeoutMs: 200,
+    pollMs: 10,
+    fetchImpl: api.impl,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.status, "OK");
+  assert.ok(api.calls.some((c) => c.url.includes("qualitygates/project_status") && c.url.includes("pullRequest=1")));
 });

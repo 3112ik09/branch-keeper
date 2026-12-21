@@ -1,16 +1,23 @@
 import fs from "node:fs";
 import path from "node:path";
 
+function parseChecklistLine(raw) {
+  const line = raw.trim();
+  if (!line.startsWith("- [") || line.length < 6) return "";
+  const mark = line[3];
+  if ((mark !== " " && mark !== "x" && mark !== "X") || line[4] !== "]" || line[5] !== " ") {
+    return "";
+  }
+  return line.slice(6).trim();
+}
+
 /**
  * Parses markdown checklist items (`- [ ] ...` or `- [x] ...`) from a backlog file.
  * @param {string} markdown
  * @returns {string[]}
  */
 export function parseBacklogTasks(markdown) {
-  return markdown
-    .split(/\r?\n/)
-    .map((line) => line.trim().match(/^-\s\[[ xX]\]\s+(.+)$/)?.[1]?.trim() || "")
-    .filter(Boolean);
+  return markdown.split(/\r?\n/).map(parseChecklistLine).filter(Boolean);
 }
 
 function parseProviderModel(modelSpec = "") {

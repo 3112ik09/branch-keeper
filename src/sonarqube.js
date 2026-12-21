@@ -21,6 +21,33 @@ function sonarGet(path, sonarToken, fetchImpl) {
   return fetchImpl(`${SONAR_API}${path}`, { headers: { Authorization: `Basic ${basic}` } });
 }
 
+function prQuery(pullRequest) {
+  return pullRequest ? `&pullRequest=${encodeURIComponent(String(pullRequest))}` : "";
+}
+
+/** Finds an active SonarQube Cloud pull request key for `branch`, or `null` if none exists. */
+export async function resolvePullRequestKey({
+  projectKey,
+  sonarToken,
+  branch,
+  fetchImpl = fetch,
+}) {
+  if (!sonarToken || !projectKey || !branch) return null;
+  try {
+    const res = await sonarGet(
+      `/project_pull_requests/list?project=${encodeURIComponent(projectKey)}`,
+      sonarToken,
+      fetchImpl
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const match = (data?.pullRequests || []).find((pr) => pr.branch === branch);
+    return match?.key ? String(match.key) : null;
+  } catch {
+    return null;
+  }
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -29,6 +56,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function checkSonarQualityGate({
   projectKey,
   sonarToken,
+  pullRequest,
   knownSecrets = [],
   fetchImpl = fetch,
 }) {
@@ -39,7 +67,7 @@ export async function checkSonarQualityGate({
   const basic = Buffer.from(`${sonarToken}:`).toString("base64");
   try {
     const res = await fetchImpl(
-      `https://sonarcloud.io/api/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}`,
+      `https://sonarcloud.io/api/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}${prQuery(pullRequest)}`,
       { headers: { Authorization: `Basic ${basic}` } }
     );
     const data = await res.json();
@@ -66,13 +94,14 @@ export async function checkSonarQualityGate({
 export async function fetchSonarMeasures({
   projectKey,
   sonarToken,
+  pullRequest,
   knownSecrets = [],
   fetchImpl = fetch,
 }) {
   try {
     const path =
       `/measures/component?component=${encodeURIComponent(projectKey)}` +
-      `&metricKeys=${MEASURE_KEYS.join(",")}`;
+      `&metricKeys=${MEASURE_KEYS.join(",")}${prQuery(pullRequest)}`;
     const res = await sonarGet(path, sonarToken, fetchImpl);
     if (!res.ok) return { ok: false, status: DEFERRED };
     const data = await res.json();
@@ -85,7 +114,19 @@ export async function fetchSonarMeasures({
 }
 
 /** True once SonarQube lists an analysis of `commitSha`; throws on a non-OK response. */
-async function isCommitAnalyzed({ projectKey, sonarToken, commitSha, fetchImpl }) {
+async function isCommitAnalyzed({ projectKey, sonarToken, commitSha, pullRequest, fetchImpl }) {
+  if (pullRequest) {
+    const res = await sonarGet(
+      `/project_pull_requests/list?project=${encodeURIComponent(projectKey)}`,
+      sonarToken,
+      fetchImpl
+    );
+    if (!res.ok) throw new Error(`SonarQube HTTP ${res.status}`);
+    const data = await res.json();
+    return (data?.pullRequests || []).some(
+      (pr) => String(pr.key) === String(pullRequest) && pr.commit?.sha === commitSha
+    );
+  }
   const res = await sonarGet(
     `/project_analyses/search?project=${encodeURIComponent(projectKey)}`,
     sonarToken,
@@ -104,6 +145,7 @@ export async function waitForSonarAnalysis({
   projectKey,
   sonarToken,
   commitSha,
+  pullRequest,
   timeoutMs = 180000,
   pollMs = 5000,
   knownSecrets = [],
@@ -112,7 +154,7 @@ export async function waitForSonarAnalysis({
   const deferred = { ok: true, deferred: true, status: DEFERRED, failedConditions: [] };
   const deadline = Date.now() + timeoutMs;
   try {
-    while (!(await isCommitAnalyzed({ projectKey, sonarToken, commitSha, fetchImpl }))) {
+    while (!(await isCommitAnalyzed({ projectKey, sonarToken, commitSha, pullRequest, fetchImpl }))) {
       if (Date.now() + pollMs >= deadline) return deferred;
       await sleep(pollMs);
     }
@@ -120,7 +162,7 @@ export async function waitForSonarAnalysis({
     return deferred;
   }
 
-  const gate = await checkSonarQualityGate({ projectKey, sonarToken, knownSecrets, fetchImpl });
+  const gate = await checkSonarQualityGate({ projectKey, sonarToken, pullRequest, knownSecrets, fetchImpl });
   if (gate.ok) return { ok: true, deferred: false, status: gate.status, failedConditions: [] };
   if (gate.status !== "ERROR") return deferred;
   const failedConditions = gate.conditions.filter((c) => c.status === "ERROR");
@@ -133,6 +175,7 @@ export async function waitForSonarAnalysis({
 export async function fetchOpenSonarIssues({
   projectKey,
   sonarToken,
+  pullRequest,
   limit = 5,
   knownSecrets = [],
   fetchImpl = fetch,
@@ -142,7 +185,7 @@ export async function fetchOpenSonarIssues({
   try {
     const path =
       `/issues/search?componentKeys=${encodeURIComponent(projectKey)}` +
-      `&resolved=false&ps=${limit}`;
+      `&resolved=false&ps=${limit}${prQuery(pullRequest)}`;
     const res = await sonarGet(path, sonarToken, fetchImpl);
     if (!res.ok) return [];
     const data = await res.json();
@@ -198,6 +241,7 @@ function buildSonarRepairPrompt({ projectKey, issues, failedConditions, testComm
 export async function repairSonarGateWithTirion({
   projectKey,
   sonarToken,
+  pullRequest,
   failedConditions = [],
   maxAttempts = 2,
   testCommand = "npm test",
@@ -222,7 +266,7 @@ export async function repairSonarGateWithTirion({
     if (!reserveCall()) break;
     usedAttempts = attempt;
 
-    const issues = await fetchIssues({ projectKey, sonarToken, limit: 8, knownSecrets });
+    const issues = await fetchIssues({ projectKey, sonarToken, pullRequest, limit: 8, knownSecrets });
     logger?.info?.(
       `SonarQube gate ERROR — Tirion Sonar-Fixer attempt ${attempt}/${maxAttempts} (${issues.length} open issue(s))...`,
       { agent: "Tirion-SonarFixer", step: `SONAR_FIX_ATTEMPT_${attempt}` }
@@ -264,6 +308,7 @@ export async function repairSonarGateWithTirion({
       projectKey,
       sonarToken,
       commitSha: pushRes.commitSha,
+      pullRequest,
       knownSecrets,
     });
     lastStatus = analysis.status;

@@ -47,6 +47,7 @@ import {
   checkSonarQualityGate,
   fetchSonarMeasures,
   repairSonarGateWithTirion,
+  resolvePullRequestKey,
   waitForSonarAnalysis,
 } from "./sonarqube.js";
 import {
@@ -89,6 +90,7 @@ async function handleRedSonarGate({
   const repairRes = await repairSonarGateWithTirion({
     projectKey: config.sonarProjectKey,
     sonarToken: config.secrets.sonarToken,
+    pullRequest: state.prNumber,
     failedConditions,
     maxAttempts: Math.min(2, config.maxFixAttempts),
     testCommand,
@@ -226,7 +228,10 @@ async function publishGreenCycle({ config, state, cycle, repoDir, logger }) {
       githubToken: config.secrets.githubToken,
       knownSecrets: config.knownSecrets,
     });
-    if (pr.ok) state.prUrl = pr.url;
+    if (pr.ok) {
+      state.prUrl = pr.url;
+      if (pr.number) state.prNumber = String(pr.number);
+    }
     logger.info(`Pull request: ${pr.ok ? `${pr.action} #${pr.number}` : pr.error || pr.reason}`, {
       step: "GITHUB_PR",
     });
@@ -452,10 +457,18 @@ export async function runNightShift({
   captureBeforeMediaIfAvailable({ config, state, repoDir, runId, logger });
 
   const sonarEnabled = Boolean(config.secrets.sonarToken && config.sonarProjectKey);
+  if (sonarEnabled && !state.prNumber) {
+    state.prNumber = await resolvePullRequestKey({
+      projectKey: config.sonarProjectKey,
+      sonarToken: config.secrets.sonarToken,
+      branch: config.integrationBranch,
+    });
+  }
   const readSonarMeasures = () =>
     fetchSonarMeasures({
       projectKey: config.sonarProjectKey,
       sonarToken: config.secrets.sonarToken,
+      pullRequest: state.prNumber,
       knownSecrets: config.knownSecrets,
     });
   if (sonarEnabled && !state.sonarBefore) state.sonarBefore = await readSonarMeasures();
@@ -971,6 +984,7 @@ export async function runNightShift({
       const sonar = await checkSonarQualityGate({
         projectKey: config.sonarProjectKey,
         sonarToken: config.secrets.sonarToken,
+        pullRequest: state.prNumber,
         knownSecrets: config.knownSecrets,
       });
       state.lastSonarStatus = sonar.status;
@@ -994,10 +1008,18 @@ export async function runNightShift({
 
       // Once per cycle, on the final integrated commit. Outages defer; only a real red gate rolls back.
       if (integrationDir && config.sonar?.waitForAnalysis && sonarEnabled && config.sonar?.projectKey) {
+        if (!state.prNumber) {
+          state.prNumber = await resolvePullRequestKey({
+            projectKey: config.sonarProjectKey,
+            sonarToken: config.secrets.sonarToken,
+            branch: config.integrationBranch,
+          });
+        }
         const res = await waitForSonarAnalysis({
           projectKey: config.sonarProjectKey,
           sonarToken: config.secrets.sonarToken,
           commitSha: getHeadSha(integrationDir),
+          pullRequest: state.prNumber,
           timeoutMs: 180000,
           knownSecrets: config.knownSecrets,
         });
